@@ -296,6 +296,7 @@ private class RealmMap(context: android.content.Context, private val game: Campa
     private val centers= mutableListOf<Pair<Float,Float>>()
     private val radius= RectF()
     private fun dp(v:Float)=v*resources.displayMetrics.density
+    private fun dp(v:Int)=v*resources.displayMetrics.density
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas); canvas.drawColor(Color.rgb(13,21,29)); centers.clear()
         val cols=4; val rows=4; val cellW=width.toFloat()/cols; val cellH=height.toFloat()/rows
