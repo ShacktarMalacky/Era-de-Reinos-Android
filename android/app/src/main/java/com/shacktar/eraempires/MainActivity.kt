@@ -110,7 +110,14 @@ private class Campaign {
         val r = realms[p.owner]
         r.war = true; r.relation = min(r.relation, -50)
         lastReport = "¡Guerra declarada contra ${r.name}! Selecciona una provincia enemiga limítrofe y pulsa Atacar."
-        addLog("144${(year-1440)} · Valdoria declaró la guerra a ${r.name}.")
+        addLog("$year · Valdoria declaró la guerra a ${r.name}.")
+    }
+    fun makePeace() {
+        val p = provinces[selected]
+        if (over || p.owner < 0 || p.owner == player || !realms[p.owner].war) return
+        val r=realms[p.owner]; r.war=false; r.relation=-10
+        lastReport = "Paz firmada con ${r.name}. Las fronteras actuales quedan intactas."
+        addLog("$year · Valdoria firmó la paz con ${r.name}.")
     }
     fun attack() {
         val target = provinces[selected]
@@ -123,8 +130,8 @@ private class Campaign {
         source.troops = max(2, source.troops - max(3, target.troops / 3))
         if (attackPower > defensePower) {
             target.owner = player; target.troops = max(3, (attackPower - defensePower) / 2 + 4)
-            realms[enemy].war = false; realms[enemy].relation = -15
-            lastReport = "Victoria en ${target.name}. La provincia pasa a tu reino; quedan ${target.troops} regimientos."
+            realms[enemy].relation = -15
+            lastReport = "Victoria en ${target.name}. La provincia pasa a tu reino; la guerra continúa hasta conquistar o pactar la paz."
             addLog("Conquistaste ${target.name} a ${realmName(enemy)}.")
             if (ownerProvinces(enemy).isEmpty()) { lastReport += " ${realmName(enemy)} ha caído."; addLog("${realmName(enemy)} dejó de existir.") }
         } else {
@@ -139,12 +146,13 @@ private class Campaign {
         val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
         val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
         val r = realms[player]
+        val manpowerGain = ownerProvinces(player).sumOf { 4 + it.development }
         r.gold = max(0, r.gold + income - upkeep)
-        r.manpower = min(150, r.manpower + ownerProvinces(player).sumOf { 4 + it.development })
+        r.manpower = min(150, r.manpower + manpowerGain)
         provinces.filter { it.owner == player }.forEach { it.troops = min(100, it.troops + max(1, it.development / 2)) }
         year++
         aiTurns()
-        lastReport = "Año $year: +$income oro, −$upkeep mantenimiento; recibiste ${r.manpower} reservas."
+        lastReport = "Año $year: +$income oro, −$upkeep mantenimiento y +$manpowerGain reservas."
         addLog("$year · Ingresos +$income oro; mantenimiento −$upkeep.")
         checkEnd()
     }
@@ -170,7 +178,6 @@ private class Campaign {
                         } else { target.troops = max(3, target.troops - 2); source.troops = max(2, source.troops - 3) }
                     }
                 }
-                r.war = false
             }
         }
     }
@@ -274,10 +281,11 @@ class MainActivity : Activity() {
         val act2=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val foreign=p.owner>=0 && p.owner!=0
         val allied = (realm?.relation ?: 0) >= 50
+        val atWar = foreign && realm?.war == true
         val canOfferAlliance = foreign && !game.over && realm?.war != true && !allied && me.gold >= 20
         val canBreakAlliance = foreign && !game.over && allied
         val canDeclare = foreign && !game.over && !allied && realm?.war != true
-        act2.addView(button(if(allied) "DISOLVER ALIANZA" else "PROPONER ALIANZA · 20 oro", canOfferAlliance || canBreakAlliance) { game.diplomacy() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act2.addView(button(if(atWar) "FIRMAR LA PAZ" else if(allied) "DISOLVER ALIANZA" else "PROPONER ALIANZA · 20 oro", atWar || canOfferAlliance || canBreakAlliance) { if(atWar) game.makePeace() else game.diplomacy() }, LinearLayout.LayoutParams(0,dp(50),1f))
         act2.addView(button("DECLARAR GUERRA", canDeclare) { game.declareWar() }, LinearLayout.LayoutParams(0,dp(50),1f))
         actions.addView(act2)
         val act3=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
