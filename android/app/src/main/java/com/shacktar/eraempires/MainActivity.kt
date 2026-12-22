@@ -1,0 +1,333 @@
+package com.shacktar.eraempires
+
+import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
+
+private data class Province(
+    val id: Int, val name: String, val x: Int, val y: Int, val terrain: String,
+    val neighbours: List<Int>, var owner: Int, var development: Int, var troops: Int,
+    var fort: Int = 0
+)
+private data class Realm(val id: Int, val name: String, val color: Int, var gold: Int, var manpower: Int, var relation: Int = 0, var war: Boolean = false)
+
+private class Campaign {
+    var year = 1444
+    var selected = 5
+    var player = 0
+    var over = false
+    var result = ""
+    val realms = mutableListOf<Realm>()
+    val provinces = mutableListOf<Province>()
+    val log = mutableListOf<String>()
+    var lastReport = "La corona aguarda tus órdenes."
+
+    init { newGame() }
+
+    fun newGame() {
+        year = 1444; selected = 5; over = false; result = ""; realms.clear(); provinces.clear(); log.clear()
+        realms += Realm(0, "Valdoria", Color.rgb(75, 157, 190), 125, 85)
+        realms += Realm(1, "Karsovia", Color.rgb(176, 83, 73), 95, 65)
+        realms += Realm(2, "Aurel", Color.rgb(194, 158, 76), 105, 72)
+        realms += Realm(3, "Nemeria", Color.rgb(112, 145, 93), 90, 60)
+        realms += Realm(4, "Dorn", Color.rgb(135, 100, 157), 100, 70)
+        realms += Realm(5, "Islas de Bruma", Color.rgb(80, 137, 157), 80, 55)
+        val defs = listOf(
+            arrayOf("Altacosta",0,0,"Bosque",0,2,5,4), arrayOf("Riscoalto",1,0,"Montaña",1,2,5,5), arrayOf("Río Claro",2,0,"Llanura",2,2,5,6), arrayOf("Punta Gris",3,0,"Costa",3,2,6,7),
+            arrayOf("Canto Norte",0,1,"Colinas",4,1,5,8), arrayOf("Valdoria",1,1,"Capital",0,3,4,6), arrayOf("Llanos Dorados",2,1,"Llanura",2,2,5,6), arrayOf("Puerto Bruma",3,1,"Costa",5,2,6,7),
+            arrayOf("Bosque Viejo",0,2,"Bosque",4,1,8,9), arrayOf("Paso del Rey",1,2,"Montaña",1,2,8,9), arrayOf("Aurel",2,2,"Capital",2,3,6,10), arrayOf("Dorn",3,2,"Capital",4,3,7,11),
+            arrayOf("Marjal",0,3,"Pantano",4,1,8,9), arrayOf("Karsovia",1,3,"Capital",1,3,9,13), arrayOf("Nemeria",2,3,"Capital",3,3,10,13), arrayOf("Islas de Bruma",3,3,"Capital",5,3,11,13)
+        )
+        // A deliberate hex-like adjacency graph for 16 hand-authored provinces.
+        val links = listOf(
+            listOf(1,4),listOf(0,2,4,5),listOf(1,3,5,6),listOf(2,6,7),
+            listOf(0,1,5,8,9),listOf(1,2,4,6,9,10),listOf(2,3,5,7,10),listOf(3,6,11),
+            listOf(4,9,12),listOf(4,5,8,10,12,13),listOf(5,6,9,11,13,14),listOf(6,7,10,14,15),
+            listOf(8,9,13),listOf(9,10,12,14),listOf(10,11,13,15),listOf(11,14)
+        )
+        val owners = listOf(1,1,2,2,0,0,0,5,3,3,2,4,3,1,4,5)
+        val devs = listOf(1,1,2,1,1,3,2,1,1,1,3,2,1,3,2,1)
+        defs.forEachIndexed { i, a ->
+            provinces += Province(i, a[0] as String, a[1] as Int, a[2] as Int, a[3] as String,
+                links[i], owners[i], devs[i], if (owners[i] >= 0) 9 + devs[i] * 3 else 0, if (a[3] == "Capital") 1 else 0)
+        }
+        selected = 5
+        lastReport = "Año 1444. Valdoria empieza con 3 provincias. Elige una provincia y da órdenes."
+        addLog("1444 · La corona de Valdoria inicia una nueva era.")
+    }
+
+    fun ownerProvinces(owner: Int) = provinces.filter { it.owner == owner }
+    fun adjacentOwned(target: Province, owner: Int = player) = target.neighbours.map { provinces[it] }.filter { it.owner == owner }
+    fun realmName(id: Int) = if (id < 0) "Tierras libres" else realms.getOrNull(id)?.name ?: "Desconocido"
+    fun isAdjacentEnemy(p: Province) = p.owner >= 0 && p.owner != player && adjacentOwned(p).isNotEmpty()
+    fun canAttack(p: Province) = p.owner >= 0 && p.owner != player && isAdjacentEnemy(p) && realms[p.owner].war
+
+    fun improve() {
+        val p = provinces[selected]; val r = realms[player]
+        if (over || p.owner != player || r.gold < 30) return
+        r.gold -= 30; p.development++; lastReport = "${p.name}: desarrollo aumentado. Generará más ingresos al pasar el año."
+        addLog("Invertiste 30 de oro en ${p.name}.")
+    }
+    fun recruit() {
+        val p = provinces[selected]; val r = realms[player]
+        if (over || p.owner != player || r.gold < 20 || r.manpower < 15) return
+        r.gold -= 20; r.manpower -= 15; p.troops += 12
+        lastReport = "12 regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
+        addLog("Reclutaste 12 regimientos en ${p.name}.")
+    }
+    fun diplomacy() {
+        val p = provinces[selected]; val enemy = p.owner
+        if (over || enemy < 0 || enemy == player || realms[enemy].war) return
+        val r = realms[enemy]
+        if (r.relation >= 50) {
+            r.relation = 0; lastReport = "La alianza con ${r.name} ha sido disuelta."
+            addLog("Fin de la alianza con ${r.name}.")
+        } else if (realms[player].gold >= 20) {
+            realms[player].gold -= 20; r.relation = 60; lastReport = "${r.name} acepta una alianza. No podrás atacarlo mientras dure."
+            addLog("Alianza firmada con ${r.name} (-20 oro).")
+        } else lastReport = "Necesitas 20 de oro para proponer una alianza."
+    }
+    fun declareWar() {
+        val p = provinces[selected]
+        if (over || p.owner < 0 || p.owner == player || realms[p.owner].relation >= 50) return
+        val r = realms[p.owner]
+        r.war = true; r.relation = min(r.relation, -50)
+        lastReport = "¡Guerra declarada contra ${r.name}! Selecciona una provincia enemiga limítrofe y pulsa Atacar."
+        addLog("144${(year-1440)} · Valdoria declaró la guerra a ${r.name}.")
+    }
+    fun attack() {
+        val target = provinces[selected]
+        if (over || !canAttack(target)) return
+        val source = adjacentOwned(target).maxByOrNull { it.troops } ?: return
+        val rng = Random(year * 97 + target.id * 13 + source.troops)
+        val attackPower = source.troops + rng.nextInt(1, 9)
+        val defensePower = target.troops + target.fort * 7 + rng.nextInt(1, 9)
+        val enemy = target.owner
+        source.troops = max(2, source.troops - max(3, target.troops / 3))
+        if (attackPower > defensePower) {
+            target.owner = player; target.troops = max(3, (attackPower - defensePower) / 2 + 4)
+            realms[enemy].war = false; realms[enemy].relation = -15
+            lastReport = "Victoria en ${target.name}. La provincia pasa a tu reino; quedan ${target.troops} regimientos."
+            addLog("Conquistaste ${target.name} a ${realmName(enemy)}.")
+            if (ownerProvinces(enemy).isEmpty()) { lastReport += " ${realmName(enemy)} ha caído."; addLog("${realmName(enemy)} dejó de existir.") }
+        } else {
+            target.troops = max(3, target.troops - max(2, source.troops / 4))
+            lastReport = "Derrota ante ${target.name}. Reorganiza tus fuerzas y vuelve a intentarlo."
+            addLog("El asalto a ${target.name} fracasó.")
+        }
+        checkEnd()
+    }
+    fun endYear() {
+        if (over) return
+        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
+        val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
+        val r = realms[player]
+        r.gold = max(0, r.gold + income - upkeep)
+        r.manpower = min(150, r.manpower + ownerProvinces(player).sumOf { 4 + it.development })
+        provinces.filter { it.owner == player }.forEach { it.troops = min(100, it.troops + max(1, it.development / 2)) }
+        year++
+        aiTurns()
+        lastReport = "Año $year: +$income oro, −$upkeep mantenimiento; recibiste ${r.manpower} reservas."
+        addLog("$year · Ingresos +$income oro; mantenimiento −$upkeep.")
+        checkEnd()
+    }
+    private fun aiTurns() {
+        realms.filter { it.id != player && ownerProvinces(it.id).isNotEmpty() }.forEach { r ->
+            val lands = ownerProvinces(r.id)
+            r.gold += lands.sumOf { 3 + it.development * 2 } - lands.sumOf { it.troops / 25 }
+            r.manpower = min(120, r.manpower + lands.size * 4)
+            lands.forEach { if (it.troops < 14 && r.gold >= 15) { it.troops += 3; r.gold -= 8 } }
+            if (!r.war && r.relation < 50) {
+                val border = lands.flatMap { it.neighbours.map(provinces::get) }.firstOrNull { it.owner == player }
+                if (border != null && Random(year * 71 + r.id).nextInt(100) < 24) { r.war = true; r.relation = -40; addLog("$year · ${r.name} declaró la guerra a Valdoria.") }
+            }
+            if (r.war) {
+                val borderTargets = lands.flatMap { it.neighbours.map(provinces::get) }.filter { it.owner == player }
+                val target = borderTargets.firstOrNull()
+                if (target != null) {
+                    val source = lands.firstOrNull { target.id in it.neighbours && it.troops > target.troops + 5 }
+                    if (source != null) {
+                        if (source.troops + 5 > target.troops + target.fort * 7) {
+                            target.owner = r.id; target.troops = max(4, source.troops / 3); source.troops = max(3, source.troops / 2)
+                            addLog("$year · ${r.name} tomó ${target.name}.")
+                        } else { target.troops = max(3, target.troops - 2); source.troops = max(2, source.troops - 3) }
+                    }
+                }
+                r.war = false
+            }
+        }
+    }
+    private fun checkEnd() {
+        val owned = ownerProvinces(player).size
+        if (owned == 0) { over = true; result = "Tu capital ha caído. El reino de Valdoria termina aquí." }
+        else if (owned >= 11) { over = true; result = "¡Victoria! Valdoria domina el continente en el año $year." }
+        if (over) { lastReport = result; addLog(result) }
+    }
+    fun addLog(s: String) { log.add(0, s); while (log.size > 8) log.removeLast() }
+
+    fun save(): String {
+        val root = JSONObject().put("year", year).put("selected", selected).put("over", over).put("result", result)
+            .put("lastReport", lastReport)
+        val rs = JSONArray(); realms.forEach { rs.put(JSONObject().put("gold", it.gold).put("manpower", it.manpower).put("relation", it.relation).put("war", it.war)) }; root.put("realms", rs)
+        val ps = JSONArray(); provinces.forEach { ps.put(JSONObject().put("owner", it.owner).put("dev", it.development).put("troops", it.troops).put("fort", it.fort)) }; root.put("provinces", ps)
+        root.put("log", JSONArray(log)); return root.toString()
+    }
+    fun load(data: String): Boolean = try {
+        newGame(); val root = JSONObject(data); year = root.optInt("year", 1444); selected = root.optInt("selected", 5).coerceIn(0, provinces.lastIndex)
+        over = root.optBoolean("over", false); result = root.optString("result"); lastReport = root.optString("lastReport")
+        val rs = root.getJSONArray("realms"); for (i in 0 until min(rs.length(), realms.size)) { val j=rs.getJSONObject(i); realms[i].gold=j.optInt("gold"); realms[i].manpower=j.optInt("manpower"); realms[i].relation=j.optInt("relation"); realms[i].war=j.optBoolean("war") }
+        val ps = root.getJSONArray("provinces"); for (i in 0 until min(ps.length(), provinces.size)) { val j=ps.getJSONObject(i); provinces[i].owner=j.optInt("owner", -1); provinces[i].development=j.optInt("dev"); provinces[i].troops=j.optInt("troops"); provinces[i].fort=j.optInt("fort") }
+        val ls=root.optJSONArray("log"); if (ls!=null) { log.clear(); for (i in 0 until ls.length()) log.add(ls.getString(i)) }; true
+    } catch (_: Exception) { false }
+}
+
+class MainActivity : Activity() {
+    private lateinit var game: Campaign
+    private lateinit var root: LinearLayout
+    private lateinit var header: TextView
+    private lateinit var resourcesView: TextView
+    private lateinit var map: RealmMap
+    private lateinit var info: TextView
+    private lateinit var report: TextView
+    private lateinit var battleLog: TextView
+    private lateinit var actions: LinearLayout
+    private val bg = Color.rgb(14, 18, 27)
+    private val panel = Color.rgb(25, 32, 44)
+    private val ivory = Color.rgb(238, 229, 204)
+    private val gold = Color.rgb(226, 184, 99)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        game = Campaign()
+        val saved = getPreferences(MODE_PRIVATE).getString("campaign", null)
+        if (saved != null) game.load(saved)
+        buildUi(); refresh()
+    }
+    private fun buildUi() {
+        root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(14), dp(12), dp(14), dp(8)) }
+        header = text("ERA DE REINOS  ·  1444", 21, gold, true).apply { gravity=Gravity.CENTER_VERTICAL }
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(36)))
+        val sub = text("CRÓNICAS DEL CONTINENTE  /  CAMPAÑA DE VALDORIA", 10, Color.LTGRAY, false)
+        root.addView(sub, LinearLayout.LayoutParams(-1, dp(22)))
+        resourcesView = text("", 14, ivory, true).apply { setBackgroundColor(panel); setPadding(dp(10),dp(7),dp(10),dp(7)) }
+        root.addView(resourcesView, LinearLayout.LayoutParams(-1, dp(42)))
+        map = RealmMap(this, game).apply { onSelect = { game.selected=it; refresh() } }
+        root.addView(map, LinearLayout.LayoutParams(-1, dp(310)))
+        info = text("", 16, gold, true)
+        root.addView(info, LinearLayout.LayoutParams(-1, dp(28)))
+        report = text("", 12, ivory, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
+        root.addView(report, LinearLayout.LayoutParams(-1, dp(57)))
+        actions = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        root.addView(actions, LinearLayout.LayoutParams(-1, dp(164)))
+        val logTitle = text("CRÓNICA", 10, gold, true)
+        root.addView(logTitle, LinearLayout.LayoutParams(-1, dp(22)))
+        battleLog = text("", 11, Color.LTGRAY, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
+        root.addView(battleLog, LinearLayout.LayoutParams(-1, 0, 1f))
+        val scroll = ScrollView(this).apply { isFillViewport=true; addView(root) }
+        setContentView(scroll)
+    }
+    private fun text(s: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
+        text=s; textSize=size.toFloat(); setTextColor(color); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+    }
+    private fun dp(v: Int)= (v*resources.displayMetrics.density).toInt()
+    private fun button(label: String, enabled: Boolean=true, action: ()->Unit): Button = Button(this).apply {
+        text=label; isEnabled=enabled; textSize=12f; setTextColor(if(enabled) ivory else Color.GRAY)
+        backgroundTintList=android.content.res.ColorStateList.valueOf(if(enabled) Color.rgb(54,67,78) else Color.rgb(38,42,47))
+        setOnClickListener { action(); refresh() }
+    }
+    private fun refresh() {
+        header.text="ERA DE REINOS  ·  ${game.year}"
+        val me=game.realms[0]
+        resourcesView.text="◈ ${me.gold} oro     ⚔ ${me.manpower} reservas     ▣ ${game.ownerProvinces(0).size} provincias     ${if(me.war) "⚠ EN GUERRA" else "PAZ"}"
+        val p=game.provinces[game.selected]
+        info.text="${p.name}  ·  ${p.terrain}"
+        val owner=game.realmName(p.owner)
+        val realm=game.realms.getOrNull(p.owner)
+        val relation=realm?.let { if(it.relation>=50) "  ·  ALIADO" else if(it.war) "  ·  EN GUERRA" else "" } ?: ""
+        report.text="$owner$relation   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Fortaleza ${p.fort}\n${game.lastReport}"
+        battleLog.text=game.log.take(5).joinToString("\n")
+        map.invalidate()
+        actions.removeAllViews()
+        val own=p.owner==0
+        val adjacent=game.isAdjacentEnemy(p)
+        val act1=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        actions.addView(act1)
+        val act2=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        val foreign=p.owner>=0 && p.owner!=0
+        val allied = (realm?.relation ?: 0) >= 50
+        val canOfferAlliance = foreign && !game.over && realm?.war != true && !allied && me.gold >= 20
+        val canBreakAlliance = foreign && !game.over && allied
+        val canDeclare = foreign && !game.over && !allied && realm?.war != true
+        act2.addView(button(if(allied) "DISOLVER ALIANZA" else "PROPONER ALIANZA · 20 oro", canOfferAlliance || canBreakAlliance) { game.diplomacy() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act2.addView(button("DECLARAR GUERRA", canDeclare) { game.declareWar() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        actions.addView(act2)
+        val act3=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        act3.addView(button("ATACAR PROVINCIA", game.canAttack(p) && !game.over) { game.attack() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act3.addView(button("PASAR AL AÑO  →", !game.over) { game.endYear() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        actions.addView(act3)
+        if (game.over) actions.addView(button("NUEVA CAMPAÑA", true) { game.newGame() }, LinearLayout.LayoutParams(-1,dp(48)))
+        getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply()
+    }
+    override fun onPause() { super.onPause(); if (::game.isInitialized) getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply() }
+}
+
+private class RealmMap(context: android.content.Context, private val game: Campaign) : View(context) {
+    var onSelect: ((Int)->Unit)? = null
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val centers= mutableListOf<Pair<Float,Float>>()
+    private val radius= RectF()
+    private fun dp(v:Float)=v*resources.displayMetrics.density
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas); canvas.drawColor(Color.rgb(13,21,29)); centers.clear()
+        val cols=4; val rows=4; val cellW=width.toFloat()/cols; val cellH=height.toFloat()/rows
+        val size=min(cellW*0.47f,cellH*0.47f)
+        for (p in game.provinces) {
+            val cx=cellW*(p.x+0.5f)+if(p.y%2==1) cellW*0.06f else 0f
+            val cy=cellH*(p.y+0.5f)
+            centers += cx to cy
+            val c=if(p.owner<0) Color.rgb(74,82,80) else game.realms[p.owner].color
+            val hex=Path().apply { for(i in 0..5) { val a=Math.toRadians(60.0*i-30); val x=cx+size*kotlin.math.cos(a).toFloat(); val y=cy+size*kotlin.math.sin(a).toFloat(); if(i==0) moveTo(x,y) else lineTo(x,y) }; close() }
+            paint.color=Color.rgb(4,8,12); paint.style=Paint.Style.FILL; canvas.drawPath(hex,paint)
+            paint.color=c; paint.style=Paint.Style.FILL; val inner=Path().apply { for(i in 0..5) { val a=Math.toRadians(60.0*i-30); val x=cx+(size-dp(2))*kotlin.math.cos(a).toFloat(); val y=cy+(size-dp(2))*kotlin.math.sin(a).toFloat(); if(i==0) moveTo(x,y) else lineTo(x,y) }; close() }; canvas.drawPath(inner,paint)
+            if(p.id==game.selected) { paint.color=Color.WHITE; paint.style=Paint.Style.STROKE; paint.strokeWidth=dp(3); canvas.drawPath(hex,paint); paint.style=Paint.Style.FILL }
+            val font=dp(10); paint.textAlign=Paint.Align.CENTER; paint.typeface=android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD); paint.textSize=font; paint.color=Color.WHITE
+            val lines=if(p.name.length>12) listOf(p.name.take(12),p.name.drop(12).take(10)) else listOf(p.name)
+            lines.forEachIndexed { ix,line -> canvas.drawText(line,cx,cy+if(lines.size==1) dp(1) else dp(-3+ix*11),paint) }
+            paint.textSize=dp(9); paint.color=Color.rgb(248,220,163)
+            canvas.drawText("⚔${p.troops}",cx,cy+dp(20),paint)
+            if(p.fort>0) { paint.color=Color.rgb(255,230,152); canvas.drawCircle(cx+size*0.58f,cy-size*0.5f,dp(4),paint) }
+        }
+        paint.textAlign=Paint.Align.LEFT; paint.color=Color.rgb(190,202,206); paint.textSize=dp(9); paint.typeface=android.graphics.Typeface.DEFAULT
+        canvas.drawText("Toca una provincia · Dorado = capital · • fortaleza",dp(8),height-dp(6),paint)
+    }
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if(event.action==MotionEvent.ACTION_UP) {
+            val cols=4; val rows=4; val cw=width.toFloat()/cols; val ch=height.toFloat()/rows
+            val size=min(cw*0.47f,ch*0.47f)
+            val nearest=game.provinces.minByOrNull { p -> val cx=cw*(p.x+0.5f)+if(p.y%2==1)cw*0.06f else 0f; val cy=ch*(p.y+0.5f); (event.x-cx)*(event.x-cx)+(event.y-cy)*(event.y-cy) }
+            if(nearest!=null) { val cx=cw*(nearest.x+0.5f)+if(nearest.y%2==1)cw*0.06f else 0f; val cy=ch*(nearest.y+0.5f); if((event.x-cx)*(event.x-cx)+(event.y-cy)*(event.y-cy)<size*size*1.8f) { onSelect?.invoke(nearest.id); performClick() } }
+            return true
+        }
+        return true
+    }
+    override fun performClick(): Boolean { super.performClick(); return true }
+}
