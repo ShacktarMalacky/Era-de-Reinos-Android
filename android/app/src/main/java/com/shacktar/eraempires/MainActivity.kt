@@ -78,6 +78,15 @@ private class Campaign {
     fun realmName(id: Int) = if (id < 0) "Tierras libres" else realms.getOrNull(id)?.name ?: "Desconocido"
     fun isAdjacentEnemy(p: Province) = p.owner >= 0 && p.owner != player && adjacentOwned(p).isNotEmpty()
     fun canAttack(p: Province) = p.owner >= 0 && p.owner != player && isAdjacentEnemy(p) && realms[p.owner].war
+    fun projectedGoldChange(): Int {
+        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
+        val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
+        return income - upkeep
+    }
+    fun projectedManpowerGain(): Int =
+        ownerProvinces(player).sumOf { 4 + it.development }
+    fun isFrontier(p: Province): Boolean =
+        p.owner == player && p.neighbours.any { provinces[it].owner != player }
 
     fun improve() {
         val p = provinces[selected]; val r = realms[player]
@@ -286,13 +295,17 @@ class MainActivity : Activity() {
     private fun refresh() {
         header.text="ERA DE REINOS  ·  ${game.year}"
         val me=game.realms[0]
-        resourcesView.text="◈ ${me.gold} oro     ⚔ ${me.manpower} reservas     ▣ ${game.ownerProvinces(0).size} provincias     ${if(me.war) "⚠ EN GUERRA" else "PAZ"}"
+        val goldDelta=game.projectedGoldChange()
+        val manpowerGain=game.projectedManpowerGain()
+        resourcesView.text="◈ ${me.gold} oro (${if(goldDelta>=0) "+" else ""}$goldDelta)     ⚔ ${me.manpower} reservas (+$manpowerGain)     ▣ ${game.ownerProvinces(0).size}/11"
         val p=game.provinces[game.selected]
         info.text="${p.name}  ·  ${p.terrain}"
         val owner=game.realmName(p.owner)
         val realm=game.realms.getOrNull(p.owner)
         val relation=realm?.let { if(it.relation>=50) "  ·  ALIADO" else if(it.war) "  ·  EN GUERRA" else "" } ?: ""
-        report.text="$owner$relation   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Fortaleza ${p.fort}\n${game.lastReport}"
+        val frontier=if(game.isFrontier(p)) "  ·  FRONTERA" else ""
+        val defense=p.troops+p.fort*7
+        report.text="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Defensa $defense\n${game.lastReport}"
         battleLog.text=game.log.take(5).joinToString("\n")
         map.invalidate()
         actions.removeAllViews()
