@@ -1,0 +1,19 @@
+# Gradle y salidas de compilación
+.gradle/
+build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+
+# Firmas privadas (nunca subir al repositorio)
+*.jks
+*.keystore
+
+# IDE y sistema operativo
+.idea/
+*.iml
+.vscode/
+.DS_Store
