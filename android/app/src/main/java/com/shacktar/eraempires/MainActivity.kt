@@ -136,12 +136,13 @@ private class Campaign {
         missionProgress = missionProgressValue()
         if (missionProgress >= missionTarget) {
             val r = realms[player]
-            r.gold += 40 + completedMissions * 10
+            val goldReward = 40 + completedMissions * 10
+            r.gold += goldReward
             r.prestige = min(100, r.prestige + 8)
             r.stability = min(100, r.stability + 8)
             legacyScore += 50
             completedMissions++
-            addLog("$year · Hazaña legendaria completada: $missionName.")
+            addLog("$year · Hazaña legendaria completada: $missionName (+$goldReward oro).")
             val missions = listOf(
                 Triple("Murallas que desafían reinos", 8, "Fortifica y domina la defensa fronteriza"),
                 Triple("Canción de prestigio", 60, "Eleva el prestigio de la corona"),
@@ -152,7 +153,7 @@ private class Campaign {
             missionName = next.first
             missionTarget = next.second
             missionProgress = missionProgressValue()
-            lastReport = "¡Hazaña completada! Recompensa: 40 oro, prestigio y estabilidad."
+            lastReport = "¡Hazaña completada! Recompensa: $goldReward oro, prestigio y estabilidad."
         }
     }
 
