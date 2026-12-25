@@ -24,9 +24,13 @@ import kotlin.random.Random
 private data class Province(
     val id: Int, val name: String, val x: Int, val y: Int, val terrain: String,
     val neighbours: List<Int>, var owner: Int, var development: Int, var troops: Int,
-    var fort: Int = 0
+    var fort: Int = 0, var morale: Int = 70
 )
-private data class Realm(val id: Int, val name: String, val color: Int, var gold: Int, var manpower: Int, var relation: Int = 0, var war: Boolean = false)
+private data class Realm(
+    val id: Int, val name: String, val color: Int, var gold: Int, var manpower: Int,
+    var relation: Int = 0, var war: Boolean = false, var stability: Int = 70,
+    var prestige: Int = 10, var warWeariness: Int = 0
+)
 
 private class Campaign {
     var year = 1444
@@ -34,6 +38,7 @@ private class Campaign {
     var player = 0
     var over = false
     var result = ""
+    var actions = 3
     val realms = mutableListOf<Realm>()
     val provinces = mutableListOf<Province>()
     val log = mutableListOf<String>()
@@ -42,7 +47,7 @@ private class Campaign {
     init { newGame() }
 
     fun newGame() {
-        year = 1444; selected = 5; over = false; result = ""; realms.clear(); provinces.clear(); log.clear()
+        year = 1444; selected = 5; over = false; result = ""; actions = 3; realms.clear(); provinces.clear(); log.clear()
         realms += Realm(0, "Valdoria", Color.rgb(75, 157, 190), 125, 85)
         realms += Realm(1, "Karsovia", Color.rgb(176, 83, 73), 95, 65)
         realms += Realm(2, "Aurel", Color.rgb(194, 158, 76), 105, 72)
@@ -79,89 +84,107 @@ private class Campaign {
     fun isAdjacentEnemy(p: Province) = p.owner >= 0 && p.owner != player && adjacentOwned(p).isNotEmpty()
     fun canAttack(p: Province) = p.owner >= 0 && p.owner != player && isAdjacentEnemy(p) && realms[p.owner].war
     fun projectedGoldChange(): Int {
-        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
+        val stabilityBonus = (realms[player].stability - 50) / 10
+        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 } + stabilityBonus
         val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
         return income - upkeep
     }
-    fun projectedManpowerGain(): Int =
-        ownerProvinces(player).sumOf { 4 + it.development }
+    fun projectedManpowerGain(): Int {
+        val base = ownerProvinces(player).sumOf { 4 + it.development }
+        val stabilityBonus = if (realms[player].stability >= 75) 2 else if (realms[player].stability < 40) -2 else 0
+        return base + stabilityBonus
+    }
     fun isFrontier(p: Province): Boolean =
         p.owner == player && p.neighbours.any { provinces[it].owner != player }
     fun battleForecast(target: Province): String {
         if (target.owner < 0 || target.owner == player) return ""
         val source = adjacentOwned(target).maxByOrNull { it.troops } ?: return ""
-        val attackMin = source.troops + 1
-        val attackMax = source.troops + 8
-        val defenseMin = target.troops + target.fort * 7 + 1
-        val defenseMax = target.troops + target.fort * 7 + 8
+        val moraleBonus = (source.morale - 70) / 10
+        val defenseMorale = (target.morale - 70) / 10
+        val attackMin = source.troops + 1 + moraleBonus
+        val attackMax = source.troops + 8 + moraleBonus
+        val defenseMin = target.troops + target.fort * 7 + 1 + defenseMorale
+        val defenseMax = target.troops + target.fort * 7 + 8 + defenseMorale
         return "Ataque $attackMin-$attackMax  ·  Defensa $defenseMin-$defenseMax"
     }
 
     fun improve() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 30 || p.development >= 5) return
-        r.gold -= 30; p.development++; lastReport = "${p.name}: desarrollo aumentado. Generará más ingresos al pasar el año."
+        if (over || actions <= 0 || p.owner != player || r.gold < 30 || p.development >= 5) return
+        r.gold -= 30; r.stability = min(100, r.stability + 2); actions--; p.development++
+        lastReport = "${p.name}: desarrollo aumentado. Generará más ingresos al pasar el año."
         addLog("Invertiste 30 de oro en ${p.name}.")
     }
     fun recruit() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 20 || r.manpower < 15 || p.troops >= 100) return
+        if (over || actions <= 0 || p.owner != player || r.gold < 20 || r.manpower < 15 || p.troops >= 100) return
         val recruits = min(12, 100 - p.troops)
-        r.gold -= 20; r.manpower -= 15; p.troops += recruits
+        r.gold -= 20; r.manpower -= 15; actions--; p.troops += recruits; p.morale = min(100, p.morale + 3)
         lastReport = "$recruits regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
         addLog("Reclutaste $recruits regimientos en ${p.name}.")
     }
     fun fortify() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 25 || p.fort >= 3) return
-        r.gold -= 25; p.fort++
+        if (over || actions <= 0 || p.owner != player || r.gold < 25 || p.fort >= 3) return
+        r.gold -= 25; r.stability = min(100, r.stability + 1); actions--; p.fort++
         lastReport = "${p.name}: fortaleza elevada a nivel ${p.fort}. Las guarniciones resistirán mejor."
         addLog("Fortificaste ${p.name} hasta el nivel ${p.fort}.")
     }
     fun diplomacy() {
         val p = provinces[selected]; val enemy = p.owner
-        if (over || enemy < 0 || enemy == player || realms[enemy].war) return
+        if (over || actions <= 0 || enemy < 0 || enemy == player || realms[enemy].war) return
         val r = realms[enemy]
         if (r.relation >= 50) {
-            r.relation = 0; lastReport = "La alianza con ${r.name} ha sido disuelta."
+            r.relation = 0; actions--; realms[player].stability = max(0, realms[player].stability - 1)
+            lastReport = "La alianza con ${r.name} ha sido disuelta."
             addLog("Fin de la alianza con ${r.name}.")
         } else if (realms[player].gold >= 20) {
-            realms[player].gold -= 20; r.relation = 60; lastReport = "${r.name} acepta una alianza. No podrás atacarlo mientras dure."
+            realms[player].gold -= 20; r.relation = 60; actions--; realms[player].prestige = min(100, realms[player].prestige + 2)
+            lastReport = "${r.name} acepta una alianza. No podrás atacarlo mientras dure."
             addLog("Alianza firmada con ${r.name} (-20 oro).")
         } else lastReport = "Necesitas 20 de oro para proponer una alianza."
     }
     fun declareWar() {
         val p = provinces[selected]
-        if (over || p.owner < 0 || p.owner == player || realms[p.owner].relation >= 50) return
+        if (over || actions <= 0 || p.owner < 0 || p.owner == player || realms[p.owner].relation >= 50) return
         val r = realms[p.owner]
-        r.war = true; r.relation = min(r.relation, -50)
+        r.war = true; r.relation = min(r.relation, -50); actions--; realms[player].prestige = min(100, realms[player].prestige + 3)
         lastReport = "¡Guerra declarada contra ${r.name}! Selecciona una provincia enemiga limítrofe y pulsa Atacar."
         addLog("$year · Valdoria declaró la guerra a ${r.name}.")
     }
     fun makePeace() {
         val p = provinces[selected]
-        if (over || p.owner < 0 || p.owner == player || !realms[p.owner].war) return
-        val r=realms[p.owner]; r.war=false; r.relation=-10
+        if (over || actions <= 0 || p.owner < 0 || p.owner == player || !realms[p.owner].war) return
+        val r=realms[p.owner]; r.war=false; r.relation=-10; actions--; realms[player].warWeariness = max(0, realms[player].warWeariness - 10)
         lastReport = "Paz firmada con ${r.name}. Las fronteras actuales quedan intactas."
         addLog("$year · Valdoria firmó la paz con ${r.name}.")
     }
     fun attack() {
         val target = provinces[selected]
-        if (over || !canAttack(target)) return
+        if (over || actions <= 0 || !canAttack(target)) return
         val source = adjacentOwned(target).maxByOrNull { it.troops } ?: return
         val rng = Random(year * 97 + target.id * 13 + source.troops)
-        val attackPower = source.troops + rng.nextInt(1, 9)
-        val defensePower = target.troops + target.fort * 7 + rng.nextInt(1, 9)
+        val attackPower = source.troops + (source.morale - 70) / 10 + rng.nextInt(1, 9)
+        val defensePower = target.troops + target.fort * 7 + (target.morale - 70) / 10 + rng.nextInt(1, 9)
         val enemy = target.owner
         source.troops = max(2, source.troops - max(3, target.troops / 3))
+        actions--; realms[player].warWeariness = min(100, realms[player].warWeariness + 4)
         if (attackPower > defensePower) {
             target.owner = player; target.troops = max(3, (attackPower - defensePower) / 2 + 4)
             realms[enemy].relation = -15
+            target.morale = 60
+            source.morale = min(100, source.morale + 8)
+            realms[player].prestige = min(100, realms[player].prestige + 5)
+            realms[player].stability = min(100, realms[player].stability + 1)
             lastReport = "Victoria en ${target.name}. La provincia pasa a tu reino; la guerra continúa hasta conquistar o pactar la paz."
             addLog("Conquistaste ${target.name} a ${realmName(enemy)}.")
             if (ownerProvinces(enemy).isEmpty()) { lastReport += " ${realmName(enemy)} ha caído."; addLog("${realmName(enemy)} dejó de existir.") }
         } else {
             target.troops = max(3, target.troops - max(2, source.troops / 4))
+            source.morale = max(20, source.morale - 12)
+            target.morale = min(100, target.morale + 5)
+            realms[player].prestige = max(0, realms[player].prestige - 3)
+            realms[player].stability = max(0, realms[player].stability - 2)
             lastReport = "Derrota ante ${target.name}. Reorganiza tus fuerzas y vuelve a intentarlo."
             addLog("El asalto a ${target.name} fracasó.")
         }
@@ -169,13 +192,22 @@ private class Campaign {
     }
     fun endYear() {
         if (over) return
-        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
-        val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
         val r = realms[player]
-        val manpowerGain = ownerProvinces(player).sumOf { 4 + it.development }
+        val stabilityBonus = (r.stability - 50) / 10
+        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 } + stabilityBonus
+        val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
+        val manpowerGain = projectedManpowerGain()
         r.gold = max(0, r.gold + income - upkeep)
         r.manpower = min(150, r.manpower + manpowerGain)
-        provinces.filter { it.owner == player }.forEach { it.troops = min(100, it.troops + max(1, it.development / 2)) }
+        provinces.filter { it.owner == player }.forEach {
+            it.troops = min(100, it.troops + max(1, it.development / 2))
+            it.morale = min(100, it.morale + 3)
+        }
+        val atWar = realms.count { it.id != player && it.war }
+        r.warWeariness = min(100, r.warWeariness + if (atWar > 0) atWar * 3 else -8)
+        r.warWeariness = max(0, r.warWeariness)
+        r.stability = min(100, max(0, r.stability + if (atWar > 0) -(r.warWeariness / 25) else 3))
+        actions = 3
         year++
         aiTurns()
         lastReport = "Año $year: +$income oro, −$upkeep mantenimiento y +$manpowerGain reservas."
@@ -192,6 +224,7 @@ private class Campaign {
             lands.forEach {
                 if (it.troops < 100 && r.gold >= 8 && r.manpower >= 5) {
                     it.troops = min(100, it.troops + if (it.development >= 3) 4 else 3)
+                    it.morale = min(100, it.morale + 2)
                     r.gold -= 8
                     r.manpower -= 5
                 }
@@ -214,10 +247,18 @@ private class Campaign {
                 if (target != null) {
                     val source = lands.firstOrNull { target.id in it.neighbours && it.troops > target.troops + 5 }
                     if (source != null) {
-                        if (source.troops + 5 > target.troops + target.fort * 7) {
+                        val enemyMorale = (source.morale - 70) / 10
+                        val defenderMorale = (target.morale - 70) / 10
+                        if (source.troops + 5 + enemyMorale > target.troops + target.fort * 7 + defenderMorale) {
                             target.owner = r.id; target.troops = max(4, source.troops / 3); source.troops = max(3, source.troops / 2)
+                            target.morale = 60
+                            source.morale = min(100, source.morale + 5)
                             addLog("$year · ${r.name} tomó ${target.name}.")
-                        } else { target.troops = max(3, target.troops - 2); source.troops = max(2, source.troops - 3) }
+                        } else {
+                            target.troops = max(3, target.troops - 2); source.troops = max(2, source.troops - 3)
+                            source.morale = max(20, source.morale - 8)
+                            target.morale = min(100, target.morale + 4)
+                        }
                     }
                 }
             }
@@ -233,16 +274,17 @@ private class Campaign {
 
     fun save(): String {
         val root = JSONObject().put("year", year).put("selected", selected).put("over", over).put("result", result)
-            .put("lastReport", lastReport)
-        val rs = JSONArray(); realms.forEach { rs.put(JSONObject().put("gold", it.gold).put("manpower", it.manpower).put("relation", it.relation).put("war", it.war)) }; root.put("realms", rs)
-        val ps = JSONArray(); provinces.forEach { ps.put(JSONObject().put("owner", it.owner).put("dev", it.development).put("troops", it.troops).put("fort", it.fort)) }; root.put("provinces", ps)
+            .put("lastReport", lastReport).put("actions", actions)
+        val rs = JSONArray(); realms.forEach { rs.put(JSONObject().put("gold", it.gold).put("manpower", it.manpower).put("relation", it.relation).put("war", it.war).put("stability", it.stability).put("prestige", it.prestige).put("weariness", it.warWeariness)) }; root.put("realms", rs)
+        val ps = JSONArray(); provinces.forEach { ps.put(JSONObject().put("owner", it.owner).put("dev", it.development).put("troops", it.troops).put("fort", it.fort).put("morale", it.morale)) }; root.put("provinces", ps)
         root.put("log", JSONArray(log)); return root.toString()
     }
     fun load(data: String): Boolean = try {
         newGame(); val root = JSONObject(data); year = root.optInt("year", 1444); selected = root.optInt("selected", 5).coerceIn(0, provinces.lastIndex)
         over = root.optBoolean("over", false); result = root.optString("result"); lastReport = root.optString("lastReport")
-        val rs = root.getJSONArray("realms"); for (i in 0 until min(rs.length(), realms.size)) { val j=rs.getJSONObject(i); realms[i].gold=j.optInt("gold"); realms[i].manpower=j.optInt("manpower"); realms[i].relation=j.optInt("relation"); realms[i].war=j.optBoolean("war") }
-        val ps = root.getJSONArray("provinces"); for (i in 0 until min(ps.length(), provinces.size)) { val j=ps.getJSONObject(i); provinces[i].owner=j.optInt("owner", -1); provinces[i].development=j.optInt("dev"); provinces[i].troops=j.optInt("troops"); provinces[i].fort=j.optInt("fort") }
+        actions = root.optInt("actions", 3).coerceIn(0, 3)
+        val rs = root.getJSONArray("realms"); for (i in 0 until min(rs.length(), realms.size)) { val j=rs.getJSONObject(i); realms[i].gold=j.optInt("gold"); realms[i].manpower=j.optInt("manpower"); realms[i].relation=j.optInt("relation"); realms[i].war=j.optBoolean("war"); realms[i].stability=j.optInt("stability", 70).coerceIn(0, 100); realms[i].prestige=j.optInt("prestige", 10).coerceIn(0, 100); realms[i].warWeariness=j.optInt("weariness", 0).coerceIn(0, 100) }
+        val ps = root.getJSONArray("provinces"); for (i in 0 until min(ps.length(), provinces.size)) { val j=ps.getJSONObject(i); provinces[i].owner=j.optInt("owner", -1); provinces[i].development=j.optInt("dev"); provinces[i].troops=j.optInt("troops"); provinces[i].fort=j.optInt("fort"); provinces[i].morale=j.optInt("morale", 70).coerceIn(20, 100) }
         val ls=root.optJSONArray("log"); if (ls!=null) { log.clear(); for (i in 0 until ls.length()) log.add(ls.getString(i)) }; true
     } catch (_: Exception) { false }
 }
@@ -276,7 +318,7 @@ class MainActivity : Activity() {
         val sub = text("CRÓNICAS DEL CONTINENTE  /  CAMPAÑA DE VALDORIA", 10, Color.LTGRAY, false)
         root.addView(sub, LinearLayout.LayoutParams(-1, dp(22)))
         resourcesView = text("", 14, ivory, true).apply { setBackgroundColor(panel); setPadding(dp(10),dp(7),dp(10),dp(7)) }
-        root.addView(resourcesView, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(resourcesView, LinearLayout.LayoutParams(-1, dp(50)))
         map = RealmMap(this, game).apply { onSelect = { game.selected=it; refresh() } }
         root.addView(map, LinearLayout.LayoutParams(-1, dp(310)))
         info = text("", 16, gold, true)
@@ -306,7 +348,7 @@ class MainActivity : Activity() {
         val me=game.realms[0]
         val goldDelta=game.projectedGoldChange()
         val manpowerGain=game.projectedManpowerGain()
-        resourcesView.text="◈ ${me.gold} oro (${if(goldDelta>=0) "+" else ""}$goldDelta)     ⚔ ${me.manpower} reservas (+$manpowerGain)     ▣ ${game.ownerProvinces(0).size}/11"
+        resourcesView.text="◈ ${me.gold} (${if(goldDelta>=0) "+" else ""}$goldDelta)  ⚔ ${me.manpower} (+$manpowerGain)  ★ ${me.prestige}  ◆ ${me.stability}%  ⚑ ${game.actions}"
         val p=game.provinces[game.selected]
         info.text="${p.name}  ·  ${p.terrain}"
         val owner=game.realmName(p.owner)
@@ -315,7 +357,7 @@ class MainActivity : Activity() {
         val frontier=if(game.isFrontier(p)) "  ·  FRONTERA" else ""
         val defense=p.troops+p.fort*7
         val forecast=game.battleForecast(p)
-        val provinceStatus="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Defensa $defense"
+        val provinceStatus="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Moral ${p.morale}%"
         val details=if(forecast.isNotEmpty()) "$provinceStatus\n$forecast\n${game.lastReport}" else "$provinceStatus\n${game.lastReport}"
         report.text=details
         battleLog.text=game.log.take(5).joinToString("\n")
@@ -324,9 +366,10 @@ class MainActivity : Activity() {
         val own=p.owner==0
         val adjacent=game.isAdjacentEnemy(p)
         val act1=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30 && p.development<5) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
-        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15 && p.troops<100) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
-        act1.addView(button("FORTIFICAR  ·  25 oro", own && me.gold>=25 && p.fort<3) { game.fortify() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        val hasActions=game.actions>0
+        act1.addView(button("MEJORAR  ·  30 oro", hasActions && own && me.gold>=30 && p.development<5) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("RECLUTAR  ·  20 oro", hasActions && own && me.gold>=20 && me.manpower>=15 && p.troops<100) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("FORTIFICAR  ·  25 oro", hasActions && own && me.gold>=25 && p.fort<3) { game.fortify() }, LinearLayout.LayoutParams(0,dp(52),1f))
         actions.addView(act1)
         val act2=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val foreign=p.owner>=0 && p.owner!=0
@@ -335,11 +378,11 @@ class MainActivity : Activity() {
         val canOfferAlliance = foreign && !game.over && realm?.war != true && !allied && me.gold >= 20
         val canBreakAlliance = foreign && !game.over && allied
         val canDeclare = foreign && !game.over && !allied && realm?.war != true
-        act2.addView(button(if(atWar) "FIRMAR LA PAZ" else if(allied) "DISOLVER ALIANZA" else "PROPONER ALIANZA · 20 oro", atWar || canOfferAlliance || canBreakAlliance) { if(atWar) game.makePeace() else game.diplomacy() }, LinearLayout.LayoutParams(0,dp(50),1f))
-        act2.addView(button("DECLARAR GUERRA", canDeclare) { game.declareWar() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act2.addView(button(if(atWar) "FIRMAR LA PAZ" else if(allied) "DISOLVER ALIANZA" else "PROPONER ALIANZA · 20 oro", hasActions && (atWar || canOfferAlliance || canBreakAlliance)) { if(atWar) game.makePeace() else game.diplomacy() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act2.addView(button("DECLARAR GUERRA", hasActions && canDeclare) { game.declareWar() }, LinearLayout.LayoutParams(0,dp(50),1f))
         actions.addView(act2)
         val act3=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        act3.addView(button("ATACAR PROVINCIA", game.canAttack(p) && !game.over) { game.attack() }, LinearLayout.LayoutParams(0,dp(50),1f))
+        act3.addView(button("ATACAR PROVINCIA", hasActions && game.canAttack(p) && !game.over) { game.attack() }, LinearLayout.LayoutParams(0,dp(50),1f))
         act3.addView(button("PASAR AL AÑO  →", !game.over) { game.endYear() }, LinearLayout.LayoutParams(0,dp(50),1f))
         actions.addView(act3)
         if (game.over) actions.addView(button("NUEVA CAMPAÑA", true) { game.newGame() }, LinearLayout.LayoutParams(-1,dp(48)))
@@ -373,6 +416,8 @@ private class RealmMap(context: android.content.Context, private val game: Campa
             lines.forEachIndexed { ix,line -> canvas.drawText(line,cx,cy+if(lines.size==1) dp(1) else dp(-3+ix*11),paint) }
             paint.textSize=dp(9); paint.color=Color.rgb(248,220,163)
             canvas.drawText("⚔${p.troops}",cx,cy+dp(20),paint)
+            paint.color=if(p.morale>=70) Color.rgb(145,211,164) else if(p.morale>=45) Color.rgb(242,200,112) else Color.rgb(224,112,102)
+            canvas.drawText("◆${p.morale}",cx,cy+dp(31),paint)
             if(p.fort>0) { paint.color=Color.rgb(255,230,152); canvas.drawCircle(cx+size*0.58f,cy-size*0.5f,dp(4),paint) }
         }
         paint.textAlign=Paint.Align.LEFT; paint.color=Color.rgb(190,202,206); paint.textSize=dp(9); paint.typeface=android.graphics.Typeface.DEFAULT
