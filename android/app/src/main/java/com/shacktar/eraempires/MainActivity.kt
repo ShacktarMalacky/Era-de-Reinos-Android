@@ -39,6 +39,15 @@ private class Campaign {
     var over = false
     var result = ""
     var actions = 3
+    var completedMissions = 0
+    var missionName = "La corona sin frontera"
+    var missionProgress = 3
+    var missionTarget = 6
+    var legacyScore = 0
+    var crisisName = ""
+    var crisisTurns = 0
+    var crisisSeverity = 0
+    var lastEventYear = 1444
     val realms = mutableListOf<Realm>()
     val provinces = mutableListOf<Province>()
     val log = mutableListOf<String>()
@@ -47,7 +56,10 @@ private class Campaign {
     init { newGame() }
 
     fun newGame() {
-        year = 1444; selected = 5; over = false; result = ""; actions = 3; realms.clear(); provinces.clear(); log.clear()
+        year = 1444; selected = 5; over = false; result = ""; actions = 3
+        completedMissions = 0; missionName = "La corona sin frontera"; missionProgress = 3; missionTarget = 6
+        legacyScore = 0; crisisName = ""; crisisTurns = 0; crisisSeverity = 0; lastEventYear = 1444
+        realms.clear(); provinces.clear(); log.clear()
         realms += Realm(0, "Valdoria", Color.rgb(75, 157, 190), 125, 85)
         realms += Realm(1, "Karsovia", Color.rgb(176, 83, 73), 95, 65)
         realms += Realm(2, "Aurel", Color.rgb(194, 158, 76), 105, 72)
@@ -106,6 +118,42 @@ private class Campaign {
         val defenseMin = target.troops + target.fort * 7 + 1 + defenseMorale
         val defenseMax = target.troops + target.fort * 7 + 8 + defenseMorale
         return "Ataque $attackMin-$attackMax  ·  Defensa $defenseMin-$defenseMax"
+    }
+    fun eraName(): String = when {
+        legacyScore >= 300 -> "SAGRADA"
+        legacyScore >= 180 -> "LEGENDARIA"
+        legacyScore >= 90 -> "FORMIDABLE"
+        legacyScore >= 40 -> "RESURGENTE"
+        else -> "NOVATA"
+    }
+    fun missionProgressValue(): Int = when (completedMissions % 4) {
+        0 -> ownerProvinces(player).size
+        1 -> ownerProvinces(player).sumOf { it.fort }
+        2 -> realms[player].prestige
+        else -> provinces.count { it.owner == player && it.morale >= 75 }
+    }
+    fun refreshMission() {
+        missionProgress = missionProgressValue()
+        if (missionProgress >= missionTarget) {
+            val r = realms[player]
+            r.gold += 40 + completedMissions * 10
+            r.prestige = min(100, r.prestige + 8)
+            r.stability = min(100, r.stability + 8)
+            legacyScore += 50
+            completedMissions++
+            addLog("$year · Hazaña legendaria completada: $missionName.")
+            val missions = listOf(
+                Triple("Murallas que desafían reinos", 8, "Fortifica y domina la defensa fronteriza"),
+                Triple("Canción de prestigio", 60, "Eleva el prestigio de la corona"),
+                Triple("Pueblo de corazón valiente", 10, "Mantén diez provincias con moral alta"),
+                Triple("Corona de once provincias", 11, "Completa el objetivo final")
+            )
+            val next = missions[completedMissions % 4]
+            missionName = next.first
+            missionTarget = next.second
+            missionProgress = missionProgressValue()
+            lastReport = "¡Hazaña completada! Recompensa: 40 oro, prestigio y estabilidad."
+        }
     }
 
     fun improve() {
@@ -209,10 +257,66 @@ private class Campaign {
         r.stability = min(100, max(0, r.stability + if (atWar > 0) -(r.warWeariness / 25) else 3))
         actions = 3
         year++
+        applyEraEvent()
         aiTurns()
-        lastReport = "Año $year: +$income oro, −$upkeep mantenimiento y +$manpowerGain reservas."
+        legacyScore += ownerProvinces(player).size * 2 + r.prestige / 5
+        refreshMission()
+        val yearReport = "Año $year: +$income oro, −$upkeep mantenimiento y +$manpowerGain reservas."
+        lastReport = if (lastReport.contains("Hazaña completada")) "$yearReport\n$lastReport" else yearReport
         addLog("$year · Ingresos +$income oro; mantenimiento −$upkeep.")
         checkEnd()
+    }
+    private fun applyEraEvent() {
+        if (crisisTurns > 0) {
+            val r = realms[player]
+            r.stability = max(0, r.stability - crisisSeverity)
+            r.gold = max(0, r.gold - crisisSeverity * 2)
+            provinces.filter { it.owner == player }.forEach {
+                it.morale = max(20, it.morale - crisisSeverity)
+            }
+            crisisTurns--
+            addLog("$year · Crisis activa: $crisisName.")
+            if (crisisTurns == 0) addLog("$year · $crisisName queda atrás.")
+            return
+        }
+        if (year == lastEventYear || (year - 1444) % 5 != 0) return
+        lastEventYear = year
+        val r = realms[player]
+        val seed = Random(year * 31 + r.stability)
+        when (seed.nextInt(0, 5)) {
+            0 -> {
+                crisisName = "Invierno de Ceniza"
+                crisisTurns = 2; crisisSeverity = 4
+                r.stability = max(0, r.stability - 3)
+                addLog("$year · Crisis: Invierno de Ceniza.")
+            }
+            1 -> {
+                crisisName = "Gran Rebelión"
+                crisisTurns = 2; crisisSeverity = 5
+                val rebelLands = provinces.filter { it.owner == player }
+                if (rebelLands.isNotEmpty()) rebelLands.random(seed).morale = 35
+                r.prestige = max(0, r.prestige - 5)
+                addLog("$year · Crisis: Gran Rebelión.")
+            }
+            2 -> {
+                crisisName = "Marea Dorada"
+                r.gold += 60; r.prestige = min(100, r.prestige + 6)
+                r.stability = min(100, r.stability + 5)
+                addLog("$year · Edad dorada: Marea Dorada.")
+            }
+            3 -> {
+                crisisName = "Peste del Nueve"
+                crisisTurns = 1; crisisSeverity = 7
+                r.manpower = max(0, r.manpower - 20)
+                addLog("$year · Crisis: Peste del Nueve.")
+            }
+            else -> {
+                crisisName = "Festival de los Clanes"
+                provinces.filter { it.owner == player }.forEach { it.morale = min(100, it.morale + 10) }
+                r.stability = min(100, r.stability + 6)
+                addLog("$year · Fiesta nacional: Festival de los Clanes.")
+            }
+        }
     }
     private fun aiTurns() {
         realms.filter { it.id != player && ownerProvinces(it.id).isNotEmpty() }.forEach { r ->
@@ -275,6 +379,8 @@ private class Campaign {
     fun save(): String {
         val root = JSONObject().put("year", year).put("selected", selected).put("over", over).put("result", result)
             .put("lastReport", lastReport).put("actions", actions)
+            .put("missions", completedMissions).put("missionName", missionName).put("missionProgress", missionProgress).put("missionTarget", missionTarget)
+            .put("legacy", legacyScore).put("crisisName", crisisName).put("crisisTurns", crisisTurns).put("crisisSeverity", crisisSeverity).put("lastEventYear", lastEventYear)
         val rs = JSONArray(); realms.forEach { rs.put(JSONObject().put("gold", it.gold).put("manpower", it.manpower).put("relation", it.relation).put("war", it.war).put("stability", it.stability).put("prestige", it.prestige).put("weariness", it.warWeariness)) }; root.put("realms", rs)
         val ps = JSONArray(); provinces.forEach { ps.put(JSONObject().put("owner", it.owner).put("dev", it.development).put("troops", it.troops).put("fort", it.fort).put("morale", it.morale)) }; root.put("provinces", ps)
         root.put("log", JSONArray(log)); return root.toString()
@@ -283,6 +389,15 @@ private class Campaign {
         newGame(); val root = JSONObject(data); year = root.optInt("year", 1444); selected = root.optInt("selected", 5).coerceIn(0, provinces.lastIndex)
         over = root.optBoolean("over", false); result = root.optString("result"); lastReport = root.optString("lastReport")
         actions = root.optInt("actions", 3).coerceIn(0, 3)
+        completedMissions = root.optInt("missions", 0).coerceAtLeast(0)
+        missionName = root.optString("missionName", "La corona sin frontera")
+        missionProgress = root.optInt("missionProgress", ownerProvinces(player).size)
+        missionTarget = root.optInt("missionTarget", 6)
+        legacyScore = root.optInt("legacy", 0).coerceAtLeast(0)
+        crisisName = root.optString("crisisName")
+        crisisTurns = root.optInt("crisisTurns", 0).coerceIn(0, 20)
+        crisisSeverity = root.optInt("crisisSeverity", 0).coerceIn(0, 10)
+        lastEventYear = root.optInt("lastEventYear", 1444)
         val rs = root.getJSONArray("realms"); for (i in 0 until min(rs.length(), realms.size)) { val j=rs.getJSONObject(i); realms[i].gold=j.optInt("gold"); realms[i].manpower=j.optInt("manpower"); realms[i].relation=j.optInt("relation"); realms[i].war=j.optBoolean("war"); realms[i].stability=j.optInt("stability", 70).coerceIn(0, 100); realms[i].prestige=j.optInt("prestige", 10).coerceIn(0, 100); realms[i].warWeariness=j.optInt("weariness", 0).coerceIn(0, 100) }
         val ps = root.getJSONArray("provinces"); for (i in 0 until min(ps.length(), provinces.size)) { val j=ps.getJSONObject(i); provinces[i].owner=j.optInt("owner", -1); provinces[i].development=j.optInt("dev"); provinces[i].troops=j.optInt("troops"); provinces[i].fort=j.optInt("fort"); provinces[i].morale=j.optInt("morale", 70).coerceIn(20, 100) }
         val ls=root.optJSONArray("log"); if (ls!=null) { log.clear(); for (i in 0 until ls.length()) log.add(ls.getString(i)) }; true
@@ -318,13 +433,13 @@ class MainActivity : Activity() {
         val sub = text("CRÓNICAS DEL CONTINENTE  /  CAMPAÑA DE VALDORIA", 10, Color.LTGRAY, false)
         root.addView(sub, LinearLayout.LayoutParams(-1, dp(22)))
         resourcesView = text("", 14, ivory, true).apply { setBackgroundColor(panel); setPadding(dp(10),dp(7),dp(10),dp(7)) }
-        root.addView(resourcesView, LinearLayout.LayoutParams(-1, dp(50)))
+        root.addView(resourcesView, LinearLayout.LayoutParams(-1, dp(58)))
         map = RealmMap(this, game).apply { onSelect = { game.selected=it; refresh() } }
         root.addView(map, LinearLayout.LayoutParams(-1, dp(310)))
         info = text("", 16, gold, true)
         root.addView(info, LinearLayout.LayoutParams(-1, dp(28)))
         report = text("", 12, ivory, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
-        root.addView(report, LinearLayout.LayoutParams(-1, dp(72)))
+        root.addView(report, LinearLayout.LayoutParams(-1, dp(88)))
         actions = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         root.addView(actions, LinearLayout.LayoutParams(-1, dp(164)))
         val logTitle = text("CRÓNICA", 10, gold, true)
@@ -348,7 +463,8 @@ class MainActivity : Activity() {
         val me=game.realms[0]
         val goldDelta=game.projectedGoldChange()
         val manpowerGain=game.projectedManpowerGain()
-        resourcesView.text="◈ ${me.gold} (${if(goldDelta>=0) "+" else ""}$goldDelta)  ⚔ ${me.manpower} (+$manpowerGain)  ★ ${me.prestige}  ◆ ${me.stability}%  ⚑ ${game.actions}"
+        val crisis=if(game.crisisTurns>0) "  ⚠ ${game.crisisName} ${game.crisisTurns}" else ""
+        resourcesView.text="◈ ${me.gold} (${if(goldDelta>=0) "+" else ""}$goldDelta)  ⚔ ${me.manpower} (+$manpowerGain)\n★ ${me.prestige}  ◆ ${me.stability}%  ⚑ ${game.actions}  ♛ ${game.legacyScore} ${game.eraName()}$crisis"
         val p=game.provinces[game.selected]
         info.text="${p.name}  ·  ${p.terrain}"
         val owner=game.realmName(p.owner)
@@ -358,7 +474,8 @@ class MainActivity : Activity() {
         val defense=p.troops+p.fort*7
         val forecast=game.battleForecast(p)
         val provinceStatus="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Moral ${p.morale}%"
-        val details=if(forecast.isNotEmpty()) "$provinceStatus\n$forecast\n${game.lastReport}" else "$provinceStatus\n${game.lastReport}"
+        val mission="${game.missionName}: ${game.missionProgress}/${game.missionTarget}"
+        val details=if(forecast.isNotEmpty()) "$provinceStatus\n$forecast\n$mission\n${game.lastReport}" else "$provinceStatus\n$mission\n${game.lastReport}"
         report.text=details
         battleLog.text=game.log.take(5).joinToString("\n")
         map.invalidate()
