@@ -87,6 +87,15 @@ private class Campaign {
         ownerProvinces(player).sumOf { 4 + it.development }
     fun isFrontier(p: Province): Boolean =
         p.owner == player && p.neighbours.any { provinces[it].owner != player }
+    fun battleForecast(target: Province): String {
+        if (target.owner < 0 || target.owner == player) return ""
+        val source = adjacentOwned(target).maxByOrNull { it.troops } ?: return ""
+        val attackMin = source.troops + 1
+        val attackMax = source.troops + 8
+        val defenseMin = target.troops + target.fort * 7 + 1
+        val defenseMax = target.troops + target.fort * 7 + 8
+        return "Ataque $attackMin-$attackMax  ·  Defensa $defenseMin-$defenseMax"
+    }
 
     fun improve() {
         val p = provinces[selected]; val r = realms[player]
@@ -273,7 +282,7 @@ class MainActivity : Activity() {
         info = text("", 16, gold, true)
         root.addView(info, LinearLayout.LayoutParams(-1, dp(28)))
         report = text("", 12, ivory, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
-        root.addView(report, LinearLayout.LayoutParams(-1, dp(57)))
+        root.addView(report, LinearLayout.LayoutParams(-1, dp(72)))
         actions = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         root.addView(actions, LinearLayout.LayoutParams(-1, dp(164)))
         val logTitle = text("CRÓNICA", 10, gold, true)
@@ -305,7 +314,10 @@ class MainActivity : Activity() {
         val relation=realm?.let { if(it.relation>=50) "  ·  ALIADO" else if(it.war) "  ·  EN GUERRA" else "" } ?: ""
         val frontier=if(game.isFrontier(p)) "  ·  FRONTERA" else ""
         val defense=p.troops+p.fort*7
-        report.text="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Defensa $defense\n${game.lastReport}"
+        val forecast=game.battleForecast(p)
+        val provinceStatus="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Defensa $defense"
+        val details=if(forecast.isNotEmpty()) "$provinceStatus\n$forecast\n${game.lastReport}" else "$provinceStatus\n${game.lastReport}"
+        report.text=details
         battleLog.text=game.log.take(5).joinToString("\n")
         map.invalidate()
         actions.removeAllViews()
