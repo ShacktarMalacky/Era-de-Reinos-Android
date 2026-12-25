@@ -27,6 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run campaign save recovery tests
+        run: bash android/scripts/test-save-transaction.sh
       - name: Compile installable Android release APK
         run: gradle --no-daemon -p android assembleRelease
       - uses: actions/upload-artifact@v4
