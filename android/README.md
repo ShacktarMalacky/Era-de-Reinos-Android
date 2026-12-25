@@ -22,13 +22,25 @@ Juego original de gran estrategia por turnos, nativo para Android y completament
 - La partida y el registro de sucesos se guardan localmente entre sesiones.
 - Gana controlando once provincias; la campaña termina si pierdes todas las tuyas.
 
+## Competencia mundial asincrónica (modo separado)
+
+- Desde la pantalla principal puedes entrar a **Competencia mundial** sin afectar la campaña offline ni sus partidas guardadas.
+- Funciona por temporadas con la misma semilla y reglas para todos (`shared/competitive-golden.json`).
+- El servidor (`server/`, Node.js 22 + SQLite nativo) reproduce la partida y calcula puntuación y rango; la app nunca puede alterar su rango localmente.
+- La interfaz diferencia claramente **CLASIFICACIÓN REAL CONECTADA** del **MODO LOCAL DE PRUEBA (NO ES CLASIFICACIÓN MUNDIAL REAL)**.
+- Consulta [`docs/competitive-architecture.md`](../docs/competitive-architecture.md) y [`server/README.md`](../server/README.md) para la fórmula de puntuación, API, antitrampa y pasos de despliegue.
+
 ## Construcción
 
-Requiere JDK 17, Android SDK 35 y Gradle 8.9. Desde la raíz:
+Requiere JDK 17, Android SDK 35 y Gradle 8.9 (más Node.js >= 22.5 para el backend). Desde la raíz:
 
 ```sh
+npm --prefix server test
+gradle --no-daemon -p android testDebugUnitTest
 gradle --no-daemon -p android assembleRelease
 ```
+
+Para apuntar a un servidor real con HTTPS al compilar: `-PcompetitiveApiBaseUrl=https://tu-servidor.ejemplo`. Por defecto queda vacío (sin servidor desplegado ni secretos en el APK).
 
 APK instalable: `android/app/build/outputs/apk/release/app-release.apk`.
 
