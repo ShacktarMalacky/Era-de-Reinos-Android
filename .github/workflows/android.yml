@@ -40,10 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1.0 >/dev/null 2>&1; then
-            echo 'Release v0.1.0 already exists; leaving it unchanged.'
+          if gh release view v0.3.0 >/dev/null 2>&1; then
+            echo 'Release v0.3.0 already exists; leaving it unchanged.'
             exit 0
           fi
-          gh release create v0.1.0 android/app/build/outputs/apk/release/app-release.apk \
-            --title 'Era de Reinos — primera versión jugable' \
-            --notes 'Juego nativo Android, sin conexión. Incluye campaña de Valdoria, mapa de 16 provincias, seis reinos, economía, mejoras, reclutamiento, alianzas, guerras persistentes, batallas, turnos de IA y guardado local. APK firmado con llave debug de CI para instalación directa; no es una firma de Google Play.'
+          gh release create v0.3.0 android/app/build/outputs/apk/release/app-release.apk \
+            --title 'Era de Reinos 1.2.0 — mando estratégico' \
+            --notes 'Juego nativo Android, sin conexión. Incluye campaña de Valdoria, mapa de 16 provincias, seis reinos, economía previsible, mejoras, reclutamiento, fortificaciones, fronteras, alianzas, guerras persistentes, batallas, inteligencia rival, turnos de IA y guardado local. APK firmado con llave debug de CI para instalación directa; no es una firma de Google Play.'

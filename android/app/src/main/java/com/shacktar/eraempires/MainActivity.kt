@@ -78,19 +78,36 @@ private class Campaign {
     fun realmName(id: Int) = if (id < 0) "Tierras libres" else realms.getOrNull(id)?.name ?: "Desconocido"
     fun isAdjacentEnemy(p: Province) = p.owner >= 0 && p.owner != player && adjacentOwned(p).isNotEmpty()
     fun canAttack(p: Province) = p.owner >= 0 && p.owner != player && isAdjacentEnemy(p) && realms[p.owner].war
+    fun projectedGoldChange(): Int {
+        val income = ownerProvinces(player).sumOf { 4 + it.development * 3 }
+        val upkeep = ownerProvinces(player).sumOf { it.troops / 20 }
+        return income - upkeep
+    }
+    fun projectedManpowerGain(): Int =
+        ownerProvinces(player).sumOf { 4 + it.development }
+    fun isFrontier(p: Province): Boolean =
+        p.owner == player && p.neighbours.any { provinces[it].owner != player }
 
     fun improve() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 30) return
+        if (over || p.owner != player || r.gold < 30 || p.development >= 5) return
         r.gold -= 30; p.development++; lastReport = "${p.name}: desarrollo aumentado. Generará más ingresos al pasar el año."
         addLog("Invertiste 30 de oro en ${p.name}.")
     }
     fun recruit() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 20 || r.manpower < 15) return
-        r.gold -= 20; r.manpower -= 15; p.troops += 12
-        lastReport = "12 regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
-        addLog("Reclutaste 12 regimientos en ${p.name}.")
+        if (over || p.owner != player || r.gold < 20 || r.manpower < 15 || p.troops >= 100) return
+        val recruits = min(12, 100 - p.troops)
+        r.gold -= 20; r.manpower -= 15; p.troops += recruits
+        lastReport = "$recruits regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
+        addLog("Reclutaste $recruits regimientos en ${p.name}.")
+    }
+    fun fortify() {
+        val p = provinces[selected]; val r = realms[player]
+        if (over || p.owner != player || r.gold < 25 || p.fort >= 3) return
+        r.gold -= 25; p.fort++
+        lastReport = "${p.name}: fortaleza elevada a nivel ${p.fort}. Las guarniciones resistirán mejor."
+        addLog("Fortificaste ${p.name} hasta el nivel ${p.fort}.")
     }
     fun diplomacy() {
         val p = provinces[selected]; val enemy = p.owner
@@ -159,9 +176,25 @@ private class Campaign {
     private fun aiTurns() {
         realms.filter { it.id != player && ownerProvinces(it.id).isNotEmpty() }.forEach { r ->
             val lands = ownerProvinces(r.id)
-            r.gold += lands.sumOf { 3 + it.development * 2 } - lands.sumOf { it.troops / 25 }
+            val income = lands.sumOf { 3 + it.development * 2 }
+            val upkeep = lands.sumOf { it.troops / 25 }
+            r.gold = max(0, r.gold + income - upkeep)
             r.manpower = min(120, r.manpower + lands.size * 4)
-            lands.forEach { if (it.troops < 14 && r.gold >= 15) { it.troops += 3; r.gold -= 8 } }
+            lands.forEach {
+                if (it.troops < 100 && r.gold >= 8 && r.manpower >= 5) {
+                    it.troops = min(100, it.troops + if (it.development >= 3) 4 else 3)
+                    r.gold -= 8
+                    r.manpower -= 5
+                }
+            }
+            val borderProvince = lands.firstOrNull { land ->
+                land.neighbours.any { provinces[it].owner == player }
+            }
+            if (borderProvince != null && borderProvince.fort < 3 && r.gold >= 25) {
+                r.gold -= 25
+                borderProvince.fort++
+                addLog("$year · ${r.name} fortificó ${borderProvince.name}.")
+            }
             if (!r.war && r.relation < 50) {
                 val border = lands.flatMap { it.neighbours.map(provinces::get) }.firstOrNull { it.owner == player }
                 if (border != null && Random(year * 71 + r.id).nextInt(100) < 24) { r.war = true; r.relation = -40; addLog("$year · ${r.name} declaró la guerra a Valdoria.") }
@@ -262,21 +295,26 @@ class MainActivity : Activity() {
     private fun refresh() {
         header.text="ERA DE REINOS  ·  ${game.year}"
         val me=game.realms[0]
-        resourcesView.text="◈ ${me.gold} oro     ⚔ ${me.manpower} reservas     ▣ ${game.ownerProvinces(0).size} provincias     ${if(me.war) "⚠ EN GUERRA" else "PAZ"}"
+        val goldDelta=game.projectedGoldChange()
+        val manpowerGain=game.projectedManpowerGain()
+        resourcesView.text="◈ ${me.gold} oro (${if(goldDelta>=0) "+" else ""}$goldDelta)     ⚔ ${me.manpower} reservas (+$manpowerGain)     ▣ ${game.ownerProvinces(0).size}/11"
         val p=game.provinces[game.selected]
         info.text="${p.name}  ·  ${p.terrain}"
         val owner=game.realmName(p.owner)
         val realm=game.realms.getOrNull(p.owner)
         val relation=realm?.let { if(it.relation>=50) "  ·  ALIADO" else if(it.war) "  ·  EN GUERRA" else "" } ?: ""
-        report.text="$owner$relation   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Fortaleza ${p.fort}\n${game.lastReport}"
+        val frontier=if(game.isFrontier(p)) "  ·  FRONTERA" else ""
+        val defense=p.troops+p.fort*7
+        report.text="$owner$relation$frontier   |   Desarrollo ${p.development}   |   Ejército ${p.troops}   |   Defensa $defense\n${game.lastReport}"
         battleLog.text=game.log.take(5).joinToString("\n")
         map.invalidate()
         actions.removeAllViews()
         val own=p.owner==0
         val adjacent=game.isAdjacentEnemy(p)
         val act1=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
-        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30 && p.development<5) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15 && p.troops<100) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("FORTIFICAR  ·  25 oro", own && me.gold>=25 && p.fort<3) { game.fortify() }, LinearLayout.LayoutParams(0,dp(52),1f))
         actions.addView(act1)
         val act2=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val foreign=p.owner>=0 && p.owner!=0
