@@ -167,9 +167,25 @@ private class Campaign {
     private fun aiTurns() {
         realms.filter { it.id != player && ownerProvinces(it.id).isNotEmpty() }.forEach { r ->
             val lands = ownerProvinces(r.id)
-            r.gold += lands.sumOf { 3 + it.development * 2 } - lands.sumOf { it.troops / 25 }
+            val income = lands.sumOf { 3 + it.development * 2 }
+            val upkeep = lands.sumOf { it.troops / 25 }
+            r.gold = max(0, r.gold + income - upkeep)
             r.manpower = min(120, r.manpower + lands.size * 4)
-            lands.forEach { if (it.troops < 14 && r.gold >= 15) { it.troops += 3; r.gold -= 8 } }
+            lands.forEach {
+                if (it.troops < 100 && r.gold >= 8 && r.manpower >= 5) {
+                    it.troops = min(100, it.troops + if (it.development >= 3) 4 else 3)
+                    r.gold -= 8
+                    r.manpower -= 5
+                }
+            }
+            val borderProvince = lands.firstOrNull { land ->
+                land.neighbours.any { provinces[it].owner == player }
+            }
+            if (borderProvince != null && borderProvince.fort < 3 && r.gold >= 25) {
+                r.gold -= 25
+                borderProvince.fort++
+                addLog("$year · ${r.name} fortificó ${borderProvince.name}.")
+            }
             if (!r.war && r.relation < 50) {
                 val border = lands.flatMap { it.neighbours.map(provinces::get) }.firstOrNull { it.owner == player }
                 if (border != null && Random(year * 71 + r.id).nextInt(100) < 24) { r.war = true; r.relation = -40; addLog("$year · ${r.name} declaró la guerra a Valdoria.") }
