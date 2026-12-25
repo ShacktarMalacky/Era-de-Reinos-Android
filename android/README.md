@@ -9,6 +9,8 @@ Juego original de gran estrategia por turnos, nativo para Android y completament
 - Invierte oro en desarrollo y recluta regimientos usando reservas de mano de obra.
 - Negocia alianzas; declarar la guerra habilita campañas de conquista por provincias vecinas.
 - Las batallas comparan ejércitos, guarniciones, fortificaciones y un factor de combate variable.
+- Fortifica tus provincias hasta nivel 3 para aumentar su defensa en asaltos y invasiones.
+- El desarrollo y el tamaño de los ejércitos tienen límites para mantener campañas equilibradas.
 - Cada año recauda impuestos, paga mantenimiento, recupera reservas y mueve a las demás coronas.
 - La partida y el registro de sucesos se guardan localmente entre sesiones.
 - Gana controlando once provincias; la campaña termina si pierdes todas las tuyas.

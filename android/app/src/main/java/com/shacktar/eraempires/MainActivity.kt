@@ -81,16 +81,24 @@ private class Campaign {
 
     fun improve() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 30) return
+        if (over || p.owner != player || r.gold < 30 || p.development >= 5) return
         r.gold -= 30; p.development++; lastReport = "${p.name}: desarrollo aumentado. Generará más ingresos al pasar el año."
         addLog("Invertiste 30 de oro en ${p.name}.")
     }
     fun recruit() {
         val p = provinces[selected]; val r = realms[player]
-        if (over || p.owner != player || r.gold < 20 || r.manpower < 15) return
-        r.gold -= 20; r.manpower -= 15; p.troops += 12
-        lastReport = "12 regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
-        addLog("Reclutaste 12 regimientos en ${p.name}.")
+        if (over || p.owner != player || r.gold < 20 || r.manpower < 15 || p.troops >= 100) return
+        val recruits = min(12, 100 - p.troops)
+        r.gold -= 20; r.manpower -= 15; p.troops += recruits
+        lastReport = "$recruits regimientos reclutados en ${p.name}. Fuerza local: ${p.troops}."
+        addLog("Reclutaste $recruits regimientos en ${p.name}.")
+    }
+    fun fortify() {
+        val p = provinces[selected]; val r = realms[player]
+        if (over || p.owner != player || r.gold < 25 || p.fort >= 3) return
+        r.gold -= 25; p.fort++
+        lastReport = "${p.name}: fortaleza elevada a nivel ${p.fort}. Las guarniciones resistirán mejor."
+        addLog("Fortificaste ${p.name} hasta el nivel ${p.fort}.")
     }
     fun diplomacy() {
         val p = provinces[selected]; val enemy = p.owner
@@ -275,8 +283,9 @@ class MainActivity : Activity() {
         val own=p.owner==0
         val adjacent=game.isAdjacentEnemy(p)
         val act1=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
-        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("MEJORAR  ·  30 oro", own && me.gold>=30 && p.development<5) { game.improve() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("RECLUTAR  ·  20 oro", own && me.gold>=20 && me.manpower>=15 && p.troops<100) { game.recruit() }, LinearLayout.LayoutParams(0,dp(52),1f))
+        act1.addView(button("FORTIFICAR  ·  25 oro", own && me.gold>=25 && p.fort<3) { game.fortify() }, LinearLayout.LayoutParams(0,dp(52),1f))
         actions.addView(act1)
         val act2=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val foreign=p.owner>=0 && p.owner!=0
