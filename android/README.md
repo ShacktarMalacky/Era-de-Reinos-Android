@@ -13,6 +13,7 @@ Juego original de gran estrategia por turnos, nativo para Android y completament
 - Las coronas rivales mantienen guarniciones, reclutan tropas y fortifican sus fronteras durante la campaña.
 - El desarrollo y el tamaño de los ejércitos tienen límites para mantener campañas equilibradas.
 - Consulta ingresos netos, reservas previstas y defensa consolidada antes de pasar al año siguiente.
+- Al seleccionar una provincia enemiga adyacente, consulta un rango estimado de ataque y defensa antes de combatir.
 - Cada año recauda impuestos, paga mantenimiento, recupera reservas y mueve a las demás coronas.
 - La partida y el registro de sucesos se guardan localmente entre sesiones.
 - Gana controlando once provincias; la campaña termina si pierdes todas las tuyas.
