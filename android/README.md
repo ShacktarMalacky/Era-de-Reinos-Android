@@ -20,7 +20,21 @@ Juego original de gran estrategia por turnos, nativo para Android y completament
 - Cada cinco años pueden surgir crisis, eras doradas, rebeliones, pestes o festivales nacionales.
 - Cada año recauda impuestos, paga mantenimiento, recupera reservas y mueve a las demás coronas.
 - La partida y el registro de sucesos se guardan localmente entre sesiones.
+- Los guardados tienen versión; una partida inválida no reemplaza los datos locales y requiere confirmación antes de iniciar una nueva.
 - Gana controlando once provincias; la campaña termina si pierdes todas las tuyas.
+
+## Arquitectura, pruebas y prioridades
+
+- `Campaign` contiene el estado, las reglas y la serialización JSON; `MainActivity` construye la interfaz Android y conserva la campaña en `SharedPreferences`.
+- Los guardados nuevos incluyen `saveVersion`. La carga valida su estructura y rangos antes de modificar el estado; los formatos previos sin versión se aceptan como versión 0, conservando el desarrollo y los ejércitos permitidos por versiones antiguas.
+- Ejecuta las pruebas autocontenidas de recuperación con `bash android/scripts/test-save-transaction.sh`. Compila con el JDK, no requiere dependencias adicionales.
+- La build Android completa requiere JDK 17, Android SDK 35 y Gradle 8.9: `gradle --no-daemon -p android assembleRelease`.
+
+Pendientes priorizados detectados en el ciclo:
+
+1. Rediseñar la misión de once provincias para que no compita con la condición de victoria de campaña.
+2. Añadir una leyenda del mapa y etiquetas accesibles para las provincias y sus estados.
+3. Incorporar un Gradle Wrapper para hacer reproducibles las builds sin instalar Gradle globalmente.
 
 ## Construcción
 
