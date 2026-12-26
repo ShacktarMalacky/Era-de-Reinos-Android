@@ -17,3 +17,9 @@ android/local.properties
 *.iml
 .vscode/
 .DS_Store
+
+# Datos locales del servidor competitivo
+server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

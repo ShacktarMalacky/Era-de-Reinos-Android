@@ -1,36 +1,41 @@
 # Era de Reinos — Instrucciones para GitHub Copilot
 
-Juego original de gran estrategia por turnos **100 % nativo para Android y completamente offline** (Kotlin, Views programáticas, sin dependencias externas).
+Juego original de gran estrategia por turnos **100 % nativo para Android**. La **campaña clásica permanece completamente offline**; el **modo competitivo asincrónico** es un módulo separado que usa red solo para temporadas, verificación en servidor y clasificación mundial.
 
 ## Reglas fundamentales del proyecto
 
 - **Propiedad intelectual original**: nunca añadas código, nombres, marcas, mecánicas copiadas literalmente ni recursos de *Europa Universalis IV* u otras franquicias.
 - **Idioma**: todo el texto visible al usuario (provincias, botones, informes, crónica, READMEs y mensajes de release) debe estar en **español**. Los identificadores de código y archivos siguen en inglés (salvo nombres propios del mapa y eventos).
-- **Offline y sin dependencias innecesarias**: no agregues permiso `INTERNET`, SDKs de red, Compose, XML ni librerías de terceros sin solicitud explícita. El proyecto compila solo con Android SDK, stdlib de Kotlin y `org.json`.
+- **Campaña offline intacta**: no rompas ni migres la campaña clásica ni su clave de guardado `"campaign"`. El permiso `INTERNET` se usa únicamente en el modo competitivo (`competitive/`), con HTTPS obligatorio en producción (`network_security_config.xml`). Sin SDKs de terceros innecesarios en el APK.
 - **No hay Gradle Wrapper (`./gradlew`)**: ejecuta siempre Gradle del sistema desde la raíz del repositorio.
 
 ## Estructura del repositorio
 
 - `android/settings.gradle.kts` — configuración del proyecto raíz (`EraDeReinos`, módulo único `:app`).
 - `android/build.gradle.kts` — AGP `8.7.3` y Kotlin `2.0.21`.
-- `android/app/build.gradle.kts` — `com.shacktar.eraempires`, `minSdk = 24`, `compileSdk/targetSdk = 35`, `versionCode = 6`, `versionName = "1.5.0"`.
-- `android/gradle.properties` — `android.useAndroidX=true`, JVM `-Xmx3g`.
-- `android/app/src/main/AndroidManifest.xml` — actividad única en orientación vertical (`portrait`).
-- `android/app/src/main/java/com/shacktar/eraempires/MainActivity.kt` — toda la lógica de juego (`Province`, `Realm`, `Campaign`), UI (`MainActivity`) y mapa (`RealmMap`).
+- `android/app/build.gradle.kts` — `com.shacktar.eraempires`, `minSdk = 24`, `compileSdk/targetSdk = 35`, `versionCode = 6`, `versionName = "1.5.0"`, `BuildConfig.COMPETITIVE_API_BASE_URL` opcional (vacío por defecto).
+- `android/app/src/main/AndroidManifest.xml` — actividades `MainActivity` (offline) y `competitive.CompetitiveActivity` (verticales).
+- `android/app/src/main/java/com/shacktar/eraempires/MainActivity.kt` — campaña clásica offline (`Province`, `Realm`, `Campaign`, `MainActivity`, `RealmMap`).
+- `android/app/src/main/java/com/shacktar/eraempires/competitive/` — modelos puros, `CompetitiveEngine`, `CompetitiveStorage`, `CompetitiveService` y `CompetitiveActivity`.
+- `android/app/src/test/java/com/shacktar/eraempires/` — pruebas JVM (paridad, puntuación, validación, errores de red y almacenamiento aislado).
+- `server/` — backend autoritativo sin dependencias externas en Node.js 22 (`node:http`, `node:sqlite`, `node:crypto`) y pruebas con `npm test`.
+- `shared/competitive-golden.json` — vector compartido de paridad Kotlin ↔ Node.js.
+- `docs/competitive-architecture.md` — reglas, fórmula de puntuación, antitrampa y pendientes de despliegue.
 - `android/README.md` — documentación de campaña y construcción.
-- `.github/workflows/android.yml` — CI para compilar el APK `release` y publicar la release en GitHub.
+- `.github/workflows/android.yml` — CI para pruebas de backend, pruebas unitarias Android, compilación del APK `release` y publicación de release.
 
 ## Construcción y verificación
 
-Requisitos: **JDK 17**, **Android SDK 35** y **Gradle 8.9**.
+Requisitos: **JDK 17**, **Android SDK 35**, **Gradle 8.9** y **Node.js >= 22.5** (para backend).
 
 ```sh
+cd server && npm test
+gradle --no-daemon -p android testDebugUnitTest
 gradle --no-daemon -p android assembleRelease
 ```
 
 - APK generado: `android/app/build/outputs/apk/release/app-release.apk`.
 - La variante `release` usa `signingConfigs.getByName("debug")` e `isMinifyEnabled = false` de forma intencional para generar un APK instalable desde CI (**no** es firma de Google Play).
-- Actualmente **no existen pruebas unitarias ni tarea de lint** en el repositorio ni en CI. No afirmes haber ejecutado tests que no existen; si añades lógica pura o el usuario pide cobertura, considera crear pruebas JUnit bajo `android/app/src/test/`.
 
 ## Invariantes que debes preservar
 

@@ -6,10 +6,14 @@ on:
     branches: [main]
     paths:
       - 'android/**'
+      - 'server/**'
+      - 'shared/**'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
+      - 'server/**'
+      - 'shared/**'
       - '.github/workflows/android.yml'
 
 permissions:
@@ -20,6 +24,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run competitive backend tests
+        working-directory: server
+        run: npm test
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,6 +37,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run Android unit tests
+        run: gradle --no-daemon -p android testDebugUnitTest
       - name: Compile installable Android release APK
         run: gradle --no-daemon -p android assembleRelease
       - uses: actions/upload-artifact@v4

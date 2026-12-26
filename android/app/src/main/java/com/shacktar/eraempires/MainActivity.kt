@@ -447,6 +447,9 @@ class MainActivity : Activity() {
         root.addView(logTitle, LinearLayout.LayoutParams(-1, dp(22)))
         battleLog = text("", 11, Color.LTGRAY, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
         root.addView(battleLog, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(button("COMPETENCIA MUNDIAL  →", true) {
+            startActivity(android.content.Intent(this, com.shacktar.eraempires.competitive.CompetitiveActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
         val scroll = ScrollView(this).apply { isFillViewport=true; addView(root) }
         setContentView(scroll)
     }

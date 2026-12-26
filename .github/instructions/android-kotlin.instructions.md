@@ -6,12 +6,14 @@ applyTo: "android/**/*.kt"
 
 ## Arquitectura actual
 
-Toda la aplicación reside en `android/app/src/main/java/com/shacktar/eraempires/MainActivity.kt`:
-
-- `Province` y `Realm`: modelos de datos (`data class`) con estado mutable para campaña en memoria.
-- `Campaign`: estado completo del juego, acciones del jugador, `endYear()`, `applyEraEvent()`, `aiTurns()`, `refreshMission()`, `save()` y `load()`.
-- `MainActivity`: interfaz programática (`LinearLayout`, `ScrollView`, `TextView`, `Button`), paleta oscura/dorada y persistencia en `SharedPreferences` (`getPreferences(MODE_PRIVATE)`, clave `"campaign"`).
-- `RealmMap`: `View` personalizado que dibuja la cuadrícula hexagonal escalonada de 4×4 (16 provincias) y gestiona toques en `onTouchEvent`.
+- **Campaña clásica offline** en `android/app/src/main/java/com/shacktar/eraempires/MainActivity.kt`:
+  - `Province` y `Realm`: modelos de datos (`data class`) con estado mutable para campaña en memoria.
+  - `Campaign`: estado completo del juego, acciones del jugador, `endYear()`, `applyEraEvent()`, `aiTurns()`, `refreshMission()`, `save()` y `load()`.
+  - `MainActivity`: interfaz programática (`LinearLayout`, `ScrollView`, `TextView`, `Button`), paleta oscura/dorada y persistencia en `SharedPreferences` (`getPreferences(MODE_PRIVATE)`, clave `"campaign"`).
+  - `RealmMap`: `View` personalizado que dibuja la cuadrícula hexagonal escalonada de 4×4 (16 provincias) y gestiona toques en `onTouchEvent`.
+- **Modo competitivo asincrónico** en `android/app/src/main/java/com/shacktar/eraempires/competitive/`:
+  - `CompetitiveModels.kt`, `CompetitiveEngine.kt` (puro Kotlin, espejo de `server/src/engine.js` con PRNG `xorshift32`), `CompetitiveStorage.kt` (preferencias aisladas `"era_de_reinos_competitive"`), `CompetitiveService.kt` y `CompetitiveActivity.kt`.
+  - Nunca mezcles `SharedPreferences` del modo competitivo con `"campaign"`, ni uses reloj local para validar temporadas o puntuaciones.
 
 ## Persistencia JSON (`Campaign.save` / `Campaign.load`)
 
