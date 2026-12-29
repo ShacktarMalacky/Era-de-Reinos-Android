@@ -133,7 +133,8 @@ object CompetitiveJsonParser {
         over = obj.optBoolean("over", false)
     )
 
-    fun parseActiveSeason(json: String): ServiceResult<SeasonInfo> = try {
+    fun parseActiveSeason(json: String): ServiceResult<SeasonInfo> {
+        return try {
         val root = JSONObject(json)
         checkProtocol(root)?.let { return ServiceResult.Failure(it) }
         val s = root.getJSONObject("season")
@@ -170,6 +171,7 @@ object CompetitiveJsonParser {
         ServiceResult.Failure(
             CompetitiveError(CompetitiveErrorCode.INVALID_RESPONSE, "Respuesta de temporada inválida.", retryable = true)
         )
+        }
     }
 
     fun parseRegistration(json: String): ServiceResult<PlayerRegistration> = try {
