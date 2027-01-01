@@ -20,29 +20,27 @@ Juego original de gran estrategia por turnos, nativo para Android y completament
 - Cada cinco años pueden surgir crisis, eras doradas, rebeliones, pestes o festivales nacionales.
 - Cada año recauda impuestos, paga mantenimiento, recupera reservas y mueve a las demás coronas.
 - La partida y el registro de sucesos se guardan localmente entre sesiones.
-- Los guardados tienen versión; una partida inválida no reemplaza los datos locales y requiere confirmación antes de iniciar una nueva.
 - Gana controlando once provincias; la campaña termina si pierdes todas las tuyas.
 
-## Arquitectura, pruebas y prioridades
+## Competencia mundial asincrónica (modo separado)
 
-- `Campaign` contiene el estado, las reglas y la serialización JSON; `MainActivity` construye la interfaz Android y conserva la campaña en `SharedPreferences`.
-- Los guardados nuevos incluyen `saveVersion`. La carga valida su estructura y rangos antes de modificar el estado; los formatos previos sin versión se aceptan como versión 0, conservando el desarrollo y los ejércitos permitidos por versiones antiguas.
-- Ejecuta las pruebas autocontenidas de recuperación con `bash android/scripts/test-save-transaction.sh`. Compila con el JDK, no requiere dependencias adicionales.
-- La build Android completa requiere JDK 17, Android SDK 35 y Gradle 8.9: `gradle --no-daemon -p android assembleRelease`.
-
-Pendientes priorizados detectados en el ciclo:
-
-1. Rediseñar la misión de once provincias para que no compita con la condición de victoria de campaña.
-2. Añadir una leyenda del mapa y etiquetas accesibles para las provincias y sus estados.
-3. Incorporar un Gradle Wrapper para hacer reproducibles las builds sin instalar Gradle globalmente.
+- Desde la pantalla principal puedes entrar a **Competencia mundial** sin afectar la campaña offline ni sus partidas guardadas.
+- Funciona por temporadas con la misma semilla y reglas para todos (`shared/competitive-golden.json`).
+- El servidor (`server/`, Node.js 22 + SQLite nativo) reproduce la partida y calcula puntuación y rango; la app nunca puede alterar su rango localmente.
+- La interfaz diferencia claramente **CLASIFICACIÓN REAL CONECTADA** del **MODO LOCAL DE PRUEBA (NO ES CLASIFICACIÓN MUNDIAL REAL)**.
+- Consulta [`docs/competitive-architecture.md`](../docs/competitive-architecture.md) y [`server/README.md`](../server/README.md) para la fórmula de puntuación, API, antitrampa y pasos de despliegue.
 
 ## Construcción
 
-Requiere JDK 17, Android SDK 35 y Gradle 8.9. Desde la raíz:
+Requiere JDK 17, Android SDK 35 y Gradle 8.9 (más Node.js >= 22.5 para el backend). Desde la raíz:
 
 ```sh
+npm --prefix server test
+gradle --no-daemon -p android testDebugUnitTest
 gradle --no-daemon -p android assembleRelease
 ```
+
+Para apuntar a un servidor real con HTTPS al compilar: `-PcompetitiveApiBaseUrl=https://tu-servidor.ejemplo`. Por defecto queda vacío (sin servidor desplegado ni secretos en el APK).
 
 APK instalable: `android/app/build/outputs/apk/release/app-release.apk`.
 
