@@ -1,0 +1,109 @@
+{
+  "rngSeed": 14440101,
+  "rngBound": 1000,
+  "rngSamples": [
+    1,
+    470,
+    628,
+    922,
+    625,
+    205,
+    651,
+    850
+  ],
+  "config": {
+    "seasonId": "2026-S1",
+    "seed": 14440101,
+    "rulesVersion": 1,
+    "maxYears": 15,
+    "targetProvinces": 11,
+    "startingGold": 125,
+    "startingManpower": 85
+  },
+  "configHash": "f2048518727e57f081a749edb34f51cc58434b860a6772da43b708917cdcf49d",
+  "commands": [
+    {
+      "type": "IMPROVE",
+      "provinceId": 5
+    },
+    {
+      "type": "RECRUIT",
+      "provinceId": 4
+    },
+    {
+      "type": "DECLARE_WAR",
+      "provinceId": 1
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    },
+    {
+      "type": "ATTACK",
+      "provinceId": 1
+    },
+    {
+      "type": "FORTIFY",
+      "provinceId": 6
+    },
+    {
+      "type": "DIPLOMACY",
+      "provinceId": 7
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    },
+    {
+      "type": "IMPROVE",
+      "provinceId": 4
+    },
+    {
+      "type": "END_YEAR",
+      "provinceId": -1
+    }
+  ],
+  "expectedBreakdown": {
+    "rulesVersion": 1,
+    "totalScore": 642,
+    "provincePoints": 100,
+    "developmentPoints": 40,
+    "fortPoints": 0,
+    "prestigePoints": 100,
+    "stabilityPoints": 198,
+    "legacyPoints": 84,
+    "missionPoints": 0,
+    "goldPoints": 120,
+    "victoryBonus": 0,
+    "defeatPenalty": 0,
+    "provincesOwned": 1,
+    "yearsPlayed": 6,
+    "won": false,
+    "over": false
+  },
+  "expectedSummary": {
+    "year": 1450,
+    "yearsPlayed": 6,
+    "over": false,
+    "won": false,
+    "ownedProvinces": 1,
+    "gold": 120,
+    "manpower": 128,
+    "prestige": 20,
+    "stability": 66,
+    "legacyScore": 42,
+    "completedMissions": 0
+  }
+}

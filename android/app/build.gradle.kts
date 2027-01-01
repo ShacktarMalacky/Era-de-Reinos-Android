@@ -13,6 +13,15 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "1.5.0"
+
+        val competitiveApiBaseUrl = (project.findProperty("competitiveApiBaseUrl") as? String ?: "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "COMPETITIVE_API_BASE_URL", "\"$competitiveApiBaseUrl\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {
@@ -28,4 +37,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -1,7 +1,6 @@
 package com.shacktar.eraempires
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -34,10 +33,6 @@ private data class Realm(
 )
 
 private class Campaign {
-    companion object {
-        private const val SAVE_VERSION = 1
-    }
-
     var year = 1444
     var selected = 5
     var player = 0
@@ -57,8 +52,6 @@ private class Campaign {
     val provinces = mutableListOf<Province>()
     val log = mutableListOf<String>()
     var lastReport = "La corona aguarda tus órdenes."
-    var loadFailure: RuntimeException? = null
-        private set
 
     init { newGame() }
 
@@ -143,12 +136,13 @@ private class Campaign {
         missionProgress = missionProgressValue()
         if (missionProgress >= missionTarget) {
             val r = realms[player]
-            r.gold += 40 + completedMissions * 10
+            val goldReward = 40 + completedMissions * 10
+            r.gold += goldReward
             r.prestige = min(100, r.prestige + 8)
             r.stability = min(100, r.stability + 8)
             legacyScore += 50
             completedMissions++
-            addLog("$year · Hazaña legendaria completada: $missionName.")
+            addLog("$year · Hazaña legendaria completada: $missionName (+$goldReward oro).")
             val missions = listOf(
                 Triple("Murallas que desafían reinos", 8, "Fortifica y domina la defensa fronteriza"),
                 Triple("Canción de prestigio", 60, "Eleva el prestigio de la corona"),
@@ -159,7 +153,7 @@ private class Campaign {
             missionName = next.first
             missionTarget = next.second
             missionProgress = missionProgressValue()
-            lastReport = "¡Hazaña completada! Recompensa: 40 oro, prestigio y estabilidad."
+            lastReport = "¡Hazaña completada! Recompensa: $goldReward oro, prestigio y estabilidad."
         }
     }
 
@@ -255,7 +249,7 @@ private class Campaign {
         r.gold = max(0, r.gold + income - upkeep)
         r.manpower = min(150, r.manpower + manpowerGain)
         provinces.filter { it.owner == player }.forEach {
-            if (it.troops < 100) it.troops = min(100, it.troops + max(1, it.development / 2))
+            it.troops = min(100, it.troops + max(1, it.development / 2))
             it.morale = min(100, it.morale + 3)
         }
         val atWar = realms.count { it.id != player && it.war }
@@ -384,7 +378,7 @@ private class Campaign {
     fun addLog(s: String) { log.add(0, s); while (log.size > 8) log.removeLast() }
 
     fun save(): String {
-        val root = JSONObject().put("saveVersion", SAVE_VERSION).put("year", year).put("selected", selected).put("over", over).put("result", result)
+        val root = JSONObject().put("year", year).put("selected", selected).put("over", over).put("result", result)
             .put("lastReport", lastReport).put("actions", actions)
             .put("missions", completedMissions).put("missionName", missionName).put("missionProgress", missionProgress).put("missionTarget", missionTarget)
             .put("legacy", legacyScore).put("crisisName", crisisName).put("crisisTurns", crisisTurns).put("crisisSeverity", crisisSeverity).put("lastEventYear", lastEventYear)
@@ -392,70 +386,23 @@ private class Campaign {
         val ps = JSONArray(); provinces.forEach { ps.put(JSONObject().put("owner", it.owner).put("dev", it.development).put("troops", it.troops).put("fort", it.fort).put("morale", it.morale)) }; root.put("provinces", ps)
         root.put("log", JSONArray(log)); return root.toString()
     }
-    fun load(data: String): Boolean {
-        val backup = save()
-        val failure = CampaignSaveTransaction.apply(
-            { loadValidated(data) },
-            { check(loadValidated(backup)) { "Could not restore the previous campaign state" } }
-        )
-        loadFailure = failure
-        return failure == null
-    }
-
-    private fun loadValidated(data: String): Boolean {
-        return try {
-            if (data.length > 65_536) return false
-            val root = JSONObject(data)
-            val version = if (root.has("saveVersion")) root.getInt("saveVersion") else 0
-            if (version !in 0..SAVE_VERSION) return false
-            val savedRealms = root.optJSONArray("realms") ?: return false
-            val savedProvinces = root.optJSONArray("provinces") ?: return false
-            if (savedRealms.length() != realms.size || savedProvinces.length() != provinces.size) return false
-            val savedYear = root.getInt("year")
-            val savedLastEventYear = root.optInt("lastEventYear", 1444)
-            if (!CampaignSaveTransaction.validHeader(
-                    version, SAVE_VERSION, savedYear, savedLastEventYear,
-                    root.getInt("selected"), savedProvinces.length(), root.optInt("actions", 3),
-                    root.optInt("missionTarget", 6), root.optInt("missions", 0),
-                    root.optInt("missionProgress", 0), root.optInt("legacy", 0),
-                    root.optInt("crisisTurns", 0), root.optInt("crisisSeverity", 0)
-                )) return false
-            for (i in 0 until savedRealms.length()) {
-                val saved = savedRealms.getJSONObject(i)
-                if (!CampaignSaveTransaction.validRealm(
-                        saved.getInt("gold"), saved.getInt("manpower"), saved.getInt("relation"),
-                        saved.optInt("stability", 70), saved.optInt("prestige", 10), saved.optInt("weariness", 0)
-                    )) return false
-            }
-            for (i in 0 until savedProvinces.length()) {
-                val saved = savedProvinces.getJSONObject(i)
-                if (!CampaignSaveTransaction.validProvince(
-                        saved.getInt("owner"), realms.size, saved.getInt("dev"),
-                        saved.getInt("troops"), saved.getInt("fort"), saved.optInt("morale", 70)
-                    )) return false
-            }
-
-            newGame()
-            year = savedYear; selected = root.getInt("selected")
-            over = root.optBoolean("over", false); result = root.optString("result"); lastReport = root.optString("lastReport")
-            actions = root.optInt("actions", 3)
-            completedMissions = root.optInt("missions", 0)
-            missionName = root.optString("missionName", "La corona sin frontera")
-            missionProgress = root.optInt("missionProgress", ownerProvinces(player).size)
-            missionTarget = root.optInt("missionTarget", 6)
-            legacyScore = root.optInt("legacy", 0)
-            crisisName = root.optString("crisisName")
-            crisisTurns = root.optInt("crisisTurns", 0)
-            crisisSeverity = root.optInt("crisisSeverity", 0)
-            lastEventYear = savedLastEventYear
-            val rs = root.getJSONArray("realms"); for (i in 0 until rs.length()) { val j=rs.getJSONObject(i); realms[i].gold=j.getInt("gold"); realms[i].manpower=j.getInt("manpower"); realms[i].relation=j.getInt("relation"); realms[i].war=j.optBoolean("war"); realms[i].stability=j.optInt("stability", 70); realms[i].prestige=j.optInt("prestige", 10); realms[i].warWeariness=j.optInt("weariness", 0) }
-            val ps = root.getJSONArray("provinces"); for (i in 0 until ps.length()) { val j=ps.getJSONObject(i); provinces[i].owner=j.getInt("owner"); provinces[i].development=j.getInt("dev"); provinces[i].troops=j.getInt("troops"); provinces[i].fort=j.getInt("fort"); provinces[i].morale=j.optInt("morale", 70) }
-            val ls=root.optJSONArray("log"); if (ls!=null) { log.clear(); for (i in 0 until ls.length()) log.add(ls.getString(i)) }
-            true
-        } catch (failure: org.json.JSONException) {
-            throw IllegalArgumentException("Campaign save is malformed", failure)
-        }
-    }
+    fun load(data: String): Boolean = try {
+        newGame(); val root = JSONObject(data); year = root.optInt("year", 1444); selected = root.optInt("selected", 5).coerceIn(0, provinces.lastIndex)
+        over = root.optBoolean("over", false); result = root.optString("result"); lastReport = root.optString("lastReport")
+        actions = root.optInt("actions", 3).coerceIn(0, 3)
+        completedMissions = root.optInt("missions", 0).coerceAtLeast(0)
+        missionName = root.optString("missionName", "La corona sin frontera")
+        missionProgress = root.optInt("missionProgress", ownerProvinces(player).size)
+        missionTarget = root.optInt("missionTarget", 6)
+        legacyScore = root.optInt("legacy", 0).coerceAtLeast(0)
+        crisisName = root.optString("crisisName")
+        crisisTurns = root.optInt("crisisTurns", 0).coerceIn(0, 20)
+        crisisSeverity = root.optInt("crisisSeverity", 0).coerceIn(0, 10)
+        lastEventYear = root.optInt("lastEventYear", 1444)
+        val rs = root.getJSONArray("realms"); for (i in 0 until min(rs.length(), realms.size)) { val j=rs.getJSONObject(i); realms[i].gold=j.optInt("gold"); realms[i].manpower=j.optInt("manpower"); realms[i].relation=j.optInt("relation"); realms[i].war=j.optBoolean("war"); realms[i].stability=j.optInt("stability", 70).coerceIn(0, 100); realms[i].prestige=j.optInt("prestige", 10).coerceIn(0, 100); realms[i].warWeariness=j.optInt("weariness", 0).coerceIn(0, 100) }
+        val ps = root.getJSONArray("provinces"); for (i in 0 until min(ps.length(), provinces.size)) { val j=ps.getJSONObject(i); provinces[i].owner=j.optInt("owner", -1); provinces[i].development=j.optInt("dev"); provinces[i].troops=j.optInt("troops"); provinces[i].fort=j.optInt("fort"); provinces[i].morale=j.optInt("morale", 70).coerceIn(20, 100) }
+        val ls=root.optJSONArray("log"); if (ls!=null) { log.clear(); for (i in 0 until ls.length()) log.add(ls.getString(i)) }; true
+    } catch (_: Exception) { false }
 }
 
 class MainActivity : Activity() {
@@ -468,7 +415,6 @@ class MainActivity : Activity() {
     private lateinit var report: TextView
     private lateinit var battleLog: TextView
     private lateinit var actions: LinearLayout
-    private var saveRejected = false
     private val bg = Color.rgb(14, 18, 27)
     private val panel = Color.rgb(25, 32, 44)
     private val ivory = Color.rgb(238, 229, 204)
@@ -478,28 +424,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         game = Campaign()
         val saved = getPreferences(MODE_PRIVATE).getString("campaign", null)
-        if (saved != null && !game.load(saved)) {
-            saveRejected = true
-            android.util.Log.w(
-                "EraDeReinos",
-                "Campaign save rejected; stored data retained (${game.loadFailure?.javaClass?.simpleName})"
-            )
-        }
+        if (saved != null) game.load(saved)
         buildUi(); refresh()
-        if (saveRejected) showSaveRecoveryDialog()
-    }
-    private fun showSaveRecoveryDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("No se pudo cargar la partida")
-            .setMessage("El guardado está dañado o pertenece a una versión incompatible. Se conservará sin cambios. Puedes salir o iniciar una campaña nueva.")
-            .setPositiveButton("Iniciar campaña nueva") { _, _ ->
-                saveRejected = false
-                game.newGame()
-                refresh()
-            }
-            .setNegativeButton("Salir") { _, _ -> finish() }
-            .setCancelable(false)
-            .show()
     }
     private fun buildUi() {
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(14), dp(12), dp(14), dp(8)) }
@@ -521,6 +447,9 @@ class MainActivity : Activity() {
         root.addView(logTitle, LinearLayout.LayoutParams(-1, dp(22)))
         battleLog = text("", 11, Color.LTGRAY, false).apply { setBackgroundColor(panel); setPadding(dp(9),dp(7),dp(9),dp(7)) }
         root.addView(battleLog, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(button("COMPETENCIA MUNDIAL  →", true) {
+            startActivity(android.content.Intent(this, com.shacktar.eraempires.competitive.CompetitiveActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
         val scroll = ScrollView(this).apply { isFillViewport=true; addView(root) }
         setContentView(scroll)
     }
@@ -578,9 +507,9 @@ class MainActivity : Activity() {
         act3.addView(button("PASAR AL AÑO  →", !game.over) { game.endYear() }, LinearLayout.LayoutParams(0,dp(50),1f))
         actions.addView(act3)
         if (game.over) actions.addView(button("NUEVA CAMPAÑA", true) { game.newGame() }, LinearLayout.LayoutParams(-1,dp(48)))
-        if (!saveRejected) getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply()
+        getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply()
     }
-    override fun onPause() { super.onPause(); if (::game.isInitialized && !saveRejected) getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply() }
+    override fun onPause() { super.onPause(); if (::game.isInitialized) getPreferences(MODE_PRIVATE).edit().putString("campaign",game.save()).apply() }
 }
 
 private class RealmMap(context: android.content.Context, private val game: Campaign) : View(context) {
